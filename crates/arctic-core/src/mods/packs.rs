@@ -358,6 +358,7 @@ pub(super) fn plan_archives(
         loaders,
         game_version: &game_version,
         loader_name: &loaders.join("/"),
+        loader_version: None,
     };
     let source = resolve::Modrinth {
         loaders,

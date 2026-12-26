@@ -1733,6 +1733,15 @@ Fix: add [], remove [], replace [[java 8] -> add:java 16 ([[16,\u{221e})])]
     }
 
     #[test]
+    fn report_1241_is_not_blamed_on_iris_alone_when_sodium_is_missing() {
+        let text = include_str!("../tests/fixtures/crash-1241-iris-without-sodium.log");
+        let dir = tempfile::tempdir().unwrap();
+        let d = diagnose_exit_in(text, 1, dir.path()).unwrap();
+        assert_eq!(d.title, "Iris needs Sodium, which is missing");
+        assert_eq!(diagnose_in(text, dir.path()), Some(d));
+    }
+
+    #[test]
     fn report_451_attributes_the_unassigned_entity_to_the_cutscene() {
         let text = include_str!("../tests/fixtures/crash-451-unassigned-entity.log");
         let dir = tempfile::tempdir().unwrap();

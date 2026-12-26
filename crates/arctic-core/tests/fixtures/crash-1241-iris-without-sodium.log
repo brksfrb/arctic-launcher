@@ -1,0 +1,239 @@
+Exit signals:
+  launch id=1a2b1f771b7-101c-2 pid=8296 heap=3072_MB; other game instance on this directory: none
+  game pid 8296, launch id 1a2b1f771b7-101c-2
+  shutdown hook: exit tracer was not running, so this is unknown
+  exit trace (System.exit/Runtime.halt caller): none recorded
+
+
+---- first error ----
+java.lang.RuntimeException: java.lang.reflect.InvocationTargetException
+
+---- Java runtime ----
+[Arctic diagnostics] cwd=<home>\Downloads\test folder\test-instance; canonical cwd=\\?\<home>\Downloads\test folder\test-instance; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe; Java major=21
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=<ip>; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=<ip>; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 14056800 bytes @1797570864; lib/modules: 62149462 bytes @1797571048; used build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 14056800 bytes @1797570864; lib/modules: 62149462 bytes @1797571048
+[Arctic diagnostics] cwd=<home>\Downloads\test folder\test-instance; canonical cwd=\\?\<home>\Downloads\test folder\test-instance; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe; Java major=21
+
+---- Windows ----
+Windows 10 Pro (version 10.0, build 18363)
+
+---- child stdout/stderr ----
+[stdout]   <log4j:Event logger="cpw.mods.modlauncher.Launcher" timestamp="1798282121415" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[ModLauncher running: args [--username, brksfrb, --version, neoforge-21.1.268, --gameDir, <home>\Downloads\test folder\test-instance, --assetsDir, <home>\AppData\Local\ArcticLauncher\shared\assets, --assetIndex, 17, --uuid, 00000000000000000000000000000000, --accessToken, ❄❄❄❄❄❄❄❄, --clientId, 0, --xuid, 0, --userType, legacy, --versionType, release, --width, 854, --height, 480, --quickPlaySingleplayer, New World, --fml.neoForgeVersion, 21.1.268, --fml.fmlVersion, 4.0.45, --fml.mcVersion, 1.21.1, --fml.neoFormVersion, 20240808.144430, --launchTarget, forgeclient]]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="cpw.mods.modlauncher.Launcher" timestamp="1798282121431" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[JVM identified as Microsoft OpenJDK 64-Bit Server VM <ip>+2-LTS]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="cpw.mods.modlauncher.Launcher" timestamp="1798282121431" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[ModLauncher 11.0.5+main.901c6ea8 starting: java version <ip> by Microsoft; OS Windows 10 arch amd64 version 10.0]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="net.neoforged.fml.loading.ImmediateWindowHandler" timestamp="1798282122487" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Loading ImmediateWindowProvider fmlearlywindow]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="EARLYDISPLAY" timestamp="1798282122969" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Trying GL version 4.6]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="EARLYDISPLAY" timestamp="1798282123035" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Trying GL version 4.5]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="EARLYDISPLAY" timestamp="1798282123050" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Trying GL version 4.4]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="EARLYDISPLAY" timestamp="1798282123088" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Requested GL version 4.4 got version 4.4]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="mixin" timestamp="1798282123758" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[SpongePowered MIXIN Subsystem Version=0.8.7 Source=union:/<home>/AppData/Local/ArcticLauncher/shared/libraries/net/fabricmc/sponge-mixin/0.16.4+mixin.0.8.7/sponge-mixin-0.16.4+mixin.0.8.7.jar%23121!/ Service=ModLauncher Env=CLIENT]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="EARLYDISPLAY" timestamp="1798282124827" level="INFO" thread="pool-2-thread-1">
+[stdout]     <log4j:Message><![CDATA[GL info: Intel(R) HD Graphics 5500 GL version 4.4.0 - Build 20.19.15.4835, Intel]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="net.neoforged.fml.loading.moddiscovery.ModDiscoverer" timestamp="1798282126757" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Found mod file "client-1.21.1-20240808.144430-srg.jar" [locator: production client provider +net.neoforged:neoforge:21.1.268:client]]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="net.neoforged.fml.loading.moddiscovery.ModDiscoverer" timestamp="1798282126857" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Found mod file "neoforge-21.1.268-universal.jar" [locator: PathBasedLocator[name=neoforge, paths=[<home>\AppData\Local\ArcticLauncher\shared\libraries\net\neoforged\neoforge\21.1.268\neoforge-21.1.268-universal.jar]], reader: mod manifest]]]></log4j:Message>
+[stdout]   </log4j:Event>
+[513 lines omitted]
+[stdout]   </log4j:Event>
+[stdout] WARN StatusConsoleListener Error parsing URI <home>\AppData\Local\ArcticLauncher\shared\assets\log_configs\client-1.12.xml
+[stdout] WARN StatusConsoleListener Advanced terminal features are not available in this environment
+[stderr] Exception in thread "main" java.lang.RuntimeException: java.lang.reflect.InvocationTargetException
+[stderr] 	at MC-BOOTSTRAP/cpw.mods.modlauncher@11.0.5/cpw.mods.modlauncher.LaunchServiceHandlerDecorator.launch(LaunchServiceHandlerDecorator.java:32)
+[stderr] 	at MC-BOOTSTRAP/cpw.mods.modlauncher@11.0.5/cpw.mods.modlauncher.LaunchServiceHandler.launch(LaunchServiceHandler.java:53)
+[stderr] 	at MC-BOOTSTRAP/cpw.mods.modlauncher@11.0.5/cpw.mods.modlauncher.LaunchServiceHandler.launch(LaunchServiceHandler.java:71)
+[stderr] 	at MC-BOOTSTRAP/cpw.mods.modlauncher@11.0.5/cpw.mods.modlauncher.Launcher.run(Launcher.java:103)
+[stderr] 	at MC-BOOTSTRAP/cpw.mods.modlauncher@11.0.5/cpw.mods.modlauncher.Launcher.main(Launcher.java:74)
+[stderr] 	at MC-BOOTSTRAP/cpw.mods.modlauncher@11.0.5/cpw.mods.modlauncher.BootstrapLaunchConsumer.accept(BootstrapLaunchConsumer.java:26)
+[stderr] 	at MC-BOOTSTRAP/cpw.mods.modlauncher@11.0.5/cpw.mods.modlauncher.BootstrapLaunchConsumer.accept(BootstrapLaunchConsumer.java:23)
+[stderr] 	at cpw.mods.bootstraplauncher@2.0.2/cpw.mods.bootstraplauncher.BootstrapLauncher.run(BootstrapLauncher.java:210)
+[stderr] 	at cpw.mods.bootstraplauncher@2.0.2/cpw.mods.bootstraplauncher.BootstrapLauncher.main(BootstrapLauncher.java:69)
+[stderr] Caused by: java.lang.reflect.InvocationTargetException
+[stderr] 	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:118)
+[stderr] 	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+[stderr] 	at MC-BOOTSTRAP/fml_loader@4.0.45/net.neoforged.fml.loading.targets.CommonLaunchHandler.runTarget(CommonLaunchHandler.java:136)
+[stderr] 	at MC-BOOTSTRAP/fml_loader@4.0.45/net.neoforged.fml.loading.targets.CommonLaunchHandler.clientService(CommonLaunchHandler.java:124)
+[stderr] 	at MC-BOOTSTRAP/fml_loader@4.0.45/net.neoforged.fml.loading.targets.CommonClientLaunchHandler.runService(CommonClientLaunchHandler.java:32)
+[stderr] 	at MC-BOOTSTRAP/fml_loader@4.0.45/net.neoforged.fml.loading.targets.CommonLaunchHandler.lambda$launchService$4(CommonLaunchHandler.java:118)
+[stderr] 	at MC-BOOTSTRAP/cpw.mods.modlauncher@11.0.5/cpw.mods.modlauncher.LaunchServiceHandlerDecorator.launch(LaunchServiceHandlerDecorator.java:30)
+[stderr] 	... 8 more
+[stderr] Caused by: java.lang.NoClassDefFoundError: net/caffeinemc/mods/sodium/api/vertex/serializer/VertexSerializer
+[stderr] 	at TRANSFORMER/minecraft@1.21.1/net.minecraft.SystemReport.handler$zjn000$iris$fillSystemDetails(SystemReport.java:523)
+[stderr] 	at TRANSFORMER/minecraft@1.21.1/net.minecraft.SystemReport.<init>(SystemReport.java:62)
+[stderr] 	at TRANSFORMER/minecraft@1.21.1/net.minecraft.CrashReport.<init>(CrashReport.java:32)
+[stderr] 	at TRANSFORMER/minecraft@1.21.1/net.minecraft.CrashReport.forThrowable(CrashReport.java:198)
+[stderr] 	at TRANSFORMER/minecraft@1.21.1/net.minecraft.client.main.Main.main(Main.java:186)
+[stderr] 	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+[stderr] 	... 14 more
+[stderr] Caused by: java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.api.vertex.serializer.VertexSerializer
+[stderr] 	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+[stderr] 	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+[stderr] 	at cpw.mods.securejarhandler/cpw.mods.cl.ModuleClassLoader.loadClass(ModuleClassLoader.java:216)
+[stderr] 	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+[stderr] 	at cpw.mods.securejarhandler/cpw.mods.cl.ModuleClassLoader.loadClass(ModuleClassLoader.java:216)
+[stderr] 	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+[stderr] 	... 20 more
+---- instance mods (file name | mod version, when known) ----
+Jade-1.21.1-NeoForge-15.10.6.jar
+RoughlyEnoughItems-16.0.799-neoforge.jar | 16.0.799
+aeroencasedpipe-1.0.8.jar | 1.0.8
+aerowear-1.0.0.jar | 1.0.0
+architectury-13.0.12-neoforge.jar | 13.0.12
+test-instance-unofficial-addons-1.5.1.jar | 1.5.1+mod
+cc-tweaked-1.21.1-forge-1.123.0.jar | 1.123.0
+climbable_ropes-2.2.3.jar | 2.2.3
+cloth-config-15.0.166-neoforge.jar | 15.0.166
+copycats-3.0.11+mc.1.21.1-neoforge.jar | 3.0.11+mc.1.21.1-neoforge
+create-1.21.1-6.0.10.jar | 6.0.10
+create-aeronautics-bundled-1.21.1-1.3.3.jar | 1.3.3
+create_aeronautics_transmission_linkage-0.2.9.jar | 0.2.9
+create_avionics-neoforge-1.21.1-0.8.3.jar | 0.8.3
+create_connected-1.3.4-mc1.21.1.jar | 1.3.4-mc1.21.1
+create_mod_roller_plough_fix-1.0.12.jar | 1.0.11
+create_tweaked_controllers-1.21.1-1.2.7.jar | 1.21.1-1.2.7
+createdieselgenerators-1.21.1-1.3.16.jar | 1.21.1-1.3.16
+createframed-1.21.1-1.8.2.jar | 1.8.2
+createwingsplus-1.4.5.jar | 1.4.5
+curios-neoforge-9.6.1+1.21.1.jar | 9.6.1+1.21.1
+dashpanels-2.1+neoforge1.21.1.jar | 2.1
+deployer-1.4.0.jar | 1.4.0
+drivebywire-0.3.0.jar | 0.3.0
+escalated-1.3.2+mc.1.21.1.jar | 1.3.2
+extra_gauges-2.5.0.jar | 2.5.0
+freecamera-1.21.1-neoforge-2.2.0.jar | 2.2.0
+interiors-1.21.1-neoforge-0.6.1.jar | 0.6.1
+iris-neoforge-1.8.14-beta.1+mc1.21.1.jar | 1.8.14-beta.1+mc1.21.1
+offroadstepup-0.5.1.jar | 0.5.1
+powergrid-mc1.21.1-0.6.2.jar | 0.6.2
+propulsed-0.1.1.jar | 0.1.1
+sable-neoforge-1.21.1-2.0.7.jar | 2.0.7
+simulatedcoasters-0.1.6.jar | 0.1.6
+sophisticatedbackpacks-1.21.1-3.26.27.2292.jar | 3.26.27
+sophisticatedcore-1.21.1-1.5.51.2541.jar | 1.5.51
+steampowered-1.21.1-3.2.1.jar | 3.2.1
+tfmg-1.21.1-1.3.3a-community.jar | 1.3.3a-community
+tracks-neoforge-1.21.1-1.0.1.jar | 1.0.1
+xaerominimap-neoforge-1.21.1-26.6.0.jar | 26.6.0
+
+---- memory ----
+7888 MB total, 5223 MB free
+
+[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/gl/device/GLRenderDevice$ImmediateDrawCommandList (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.gl.device.GLRenderDevice$ImmediateDrawCommandList)
+[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.gl.device.GLRenderDevice$ImmediateDrawCommandList was not found mixins.iris.compat.sodium.json:MixinGlRenderDevice from mod iris
+[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/chunk/region/RenderRegion$DeviceResources (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion$DeviceResources)
+[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion$DeviceResources was not found mixins.iris.compat.sodium.json:MixinRenderRegionArenas from mod iris
+[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/chunk/RenderSectionManager (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager)
+[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager was not found mixins.iris.compat.sodium.json:MixinRenderSectionManager from mod iris
+[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/chunk/RenderSectionManager (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager)
+[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager was not found mixins.iris.compat.sodium.json:MixinRenderSectionManagerShadow from mod iris
+[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/chunk/ShaderChunkRenderer (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.render.chunk.ShaderChunkRenderer)
+[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.render.chunk.ShaderChunkRenderer was not found mixins.iris.compat.sodium.json:MixinShaderChunkRenderer from mod iris
+[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/gui/VideoSettingsScreen (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.gui.VideoSettingsScreen)
+[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.gui.VideoSettingsScreen was not found mixins.iris.compat.sodium.json:MixinSodiumGameOptions from mod iris
+[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/SodiumWorldRenderer (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer)
+[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer was not found mixins.iris.compat.sodium.json:MixinSodiumWorldRenderer from mod iris
+[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/config/builder/EnumOptionBuilderImpl (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.config.builder.EnumOptionBuilderImpl)
+[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.config.builder.EnumOptionBuilderImpl was not found mixins.iris.compat.sodium.json:EnumOptionBuilderImplAccessor from mod iris
+[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/config/builder/IntegerOptionBuilderImpl (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.config.builder.IntegerOptionBuilderImpl)
+[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.config.builder.IntegerOptionBuilderImpl was not found mixins.iris.compat.sodium.json:IntegerOptionBuilderImplAccessor from mod iris
+[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/chunk/vertex/format/ChunkVertexEncoder$Vertex (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexEncoder$Vertex)
+[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexEncoder$Vertex was not found mixins.iris.compat.sodium.json:MixinChunkVertex from mod iris
+[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/chunk/region/RenderRegion (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion)
+[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion was not found mixins.iris.compat.sodium.json:MixinRenderRegion from mod iris
+[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/chunk/region/RenderRegionManager (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegionManager)
+[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegionManager was not found mixins.iris.compat.sodium.json:MixinRenderRegionManager from mod iris
+[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/gui/SodiumConfigBuilder (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.gui.SodiumConfigBuilder)
+[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.gui.SodiumConfigBuilder was not found mixins.iris.compat.sodium.json:MixinSodiumOptions from mod iris
+[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/neoforge/render/FluidRendererImpl (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.neoforge.render.FluidRendererImpl)
+[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.neoforge.render.FluidRendererImpl was not found mixins.iris.forge.json:MixinFluidRendererImpl from mod iris
+[18:49:07] [main/WARN]: Error loading class: com/portingdeadmods/cable_facades/events/GameClientEvents$2 (java.lang.ClassNotFoundException: com.portingdeadmods.cable_facades.events.GameClientEvents$2)
+[18:49:07] [main/WARN]: Error loading class: com/direwolf20/justdirethings/client/renderers/OurRenderTypes (java.lang.ClassNotFoundException: com.direwolf20.justdirethings.client.renderers.OurRenderTypes)
+[18:49:07] [main/WARN]: Error loading class: mekanism/client/render/entity/RenderFlame (java.lang.ClassNotFoundException: mekanism.client.render.entity.RenderFlame)
+[18:49:07] [main/WARN]: Error loading class: mekanism/client/render/armor/MekaSuitArmor (java.lang.ClassNotFoundException: mekanism.client.render.armor.MekaSuitArmor)
+[18:49:07] [main/WARN]: Error loading class: mekanism/client/render/lib/effect/BillboardingEffectRenderer (java.lang.ClassNotFoundException: mekanism.client.render.lib.effect.BillboardingEffectRenderer)
+[18:49:07] [main/WARN]: Error loading class: blusunrize/immersiveengineering/client/utils/IEGLShaders (java.lang.ClassNotFoundException: blusunrize.immersiveengineering.client.utils.IEGLShaders)
+[18:49:08] [main/WARN]: Error loading class: me/jellysquid/mods/lithium/common/ai/pathing/PathNodeDefaults (java.lang.ClassNotFoundException: me.jellysquid.mods.lithium.common.ai.pathing.PathNodeDefaults)
+[18:49:11] [main/WARN]: Error loading class: vectorwing/farmersdelight/common/block/entity/HeatableBlockEntity (java.lang.ClassNotFoundException: vectorwing.farmersdelight.common.block.entity.HeatableBlockEntity)
+[18:49:11] [main/WARN]: @Mixin target vectorwing.farmersdelight.common.block.entity.HeatableBlockEntity was not found powergrid-forge.mixins.json:HeatableBlockEntityMixin from mod powergrid
+[18:49:11] [main/WARN]: Error loading class: dev/propulsionteam/propulsionsimulated/content/redstone_transmission/RedstoneTransmissionBlockEntity (java.lang.ClassNotFoundException: dev.propulsionteam.propulsionsimulated.content.redstone_transmission.RedstoneTransmissionBlockEntity)
+[18:49:12] [main/WARN]: Error loading class: org/jetbrains/annotations/ApiStatus$ScheduledForRemoval (java.lang.ClassNotFoundException: org.jetbrains.annotations.ApiStatus$ScheduledForRemoval)
+[18:49:12] [main/INFO]: Initializing MixinExtras via com.llamalad7.mixinextras.service.MixinExtrasServiceImpl(version=0.5.5).
+
+---- initial output ----
+──── Launching test-instance (1.21.1) as brksfrb ────
+[Arctic diagnostics] launch id=1a2b1f771b7-101c-2 pid=8296 heap=3072_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\Downloads\test folder\test-instance; canonical cwd=\\?\<home>\Downloads\test folder\test-instance; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe; Java major=21
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=3 [Intel(R) HD Graphics 5500 (driver 20.19.15.4835, 10-16-2017), Intel(R) HD Graphics 5500 (driver 20.19.15.4835, 10-16-2017), Intel(R) HD Graphics 5500 (driver 20.19.15.4835, 10-16-2017)] (display devices, not a physical GPU inventory)
+[18:48:41] [main/INFO] ModLauncher running: args [--username, brksfrb, --version, neoforge-21.1.268, --gameDir, <home>\Downloads\test folder\test-instance, --assetsDir, <home>\AppData\Local\ArcticLauncher\shared\assets, --assetIndex, 17, --uuid, 00000000000000000000000000000000, --accessToken, ❄❄❄❄❄❄❄❄, --clientId, 0, --xuid, 0, --userType, legacy, --versionType, release, --width, 854, --height, 480, --quickPlaySingleplayer, New World, --fml.neoForgeVersion, 21.1.268, --fml.fmlVersion, 4.0.45, --fml.mcVersion, 1.21.1, --fml.neoFormVersion, 20240808.144430, --launchTarget, forgeclient]
+[18:48:41] [main/INFO] JVM identified as Microsoft OpenJDK 64-Bit Server VM <ip>+2-LTS
+[18:48:41] [main/INFO] ModLauncher 11.0.5+main.901c6ea8 starting: java version <ip> by Microsoft; OS Windows 10 arch amd64 version 10.0
+[18:48:42] [main/INFO] Loading ImmediateWindowProvider fmlearlywindow
+[18:48:42] [main/INFO] Trying GL version 4.6
+[18:48:43] [main/INFO] Trying GL version 4.5
+[18:48:43] [main/INFO] Trying GL version 4.4
+[18:48:43] [main/INFO] Requested GL version 4.4 got version 4.4
+
+
+---- diagnostics ----
+[Arctic diagnostics] launch id=1a2b1f771b7-101c-2 pid=8296 heap=3072_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\Downloads\test folder\test-instance; canonical cwd=\\?\<home>\Downloads\test folder\test-instance; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe; Java major=21
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=3 [Intel(R) HD Graphics 5500 (driver 20.19.15.4835, 10-16-2017), Intel(R) HD Graphics 5500 (driver 20.19.15.4835, 10-16-2017), Intel(R) HD Graphics 5500 (driver 20.19.15.4835, 10-16-2017)] (display devices, not a physical GPU inventory)
+[Arctic diagnostics] process ended after 51093 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=8296 launch=1a2b1f771b7-101c-2; shutdown hook: exit tracer was not running, so this is unknown; window not opened
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=<ip>; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=<ip>; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 14056800 bytes @1797570864; lib/modules: 62149462 bytes @1797571048; used build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 14056800 bytes @1797570864; lib/modules: 62149462 bytes @1797571048
+[Arctic diagnostics] data folder: default
+[Arctic diagnostics] launch id=1a2b1f771b7-101c-2 pid=8296 heap=3072_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\Downloads\test folder\test-instance; canonical cwd=\\?\<home>\Downloads\test folder\test-instance; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe; Java major=21
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=3 [Intel(R) HD Graphics 5500 (driver 20.19.15.4835, 10-16-2017), Intel(R) HD Graphics 5500 (driver 20.19.15.4835, 10-16-2017), Intel(R) HD Graphics 5500 (driver 20.19.15.4835, 10-16-2017)] (display devices, not a physical GPU inventory)
+[Arctic diagnostics] process ended after 51093 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=8296 launch=1a2b1f771b7-101c-2; shutdown hook: exit tracer was not running, so this is unknown; window not opened
+
+
+---- launcher log ----
+[ 6474.93s] [INFO] [startup] Downloading mods: 0 of 1 files, 1720320 bytes received
+[ 6478.16s] [INFO] Downloading mods: 1 of 1 files, 2.5 MB in 13.2 s (0.2 MB/s)
+[ 6528.23s] [INFO] [startup] Asset index: checked 1 files in 0 ms, 0 downloads needed
+[ 6528.25s] [INFO] install: runtime and asset plan done at 23 ms
+[ 6528.27s] [INFO] [startup] Downloading game files: checked 72 files in 11 ms, 0 downloads needed
+[ 6528.27s] [INFO] install: files checked at 36 ms
+[ 6528.27s] [INFO] install: done at 39 ms
+[ 6529.91s] [INFO] [startup] Downloading mods: checked 1 files in 0 ms, 1 downloads needed
+[ 6529.91s] [INFO] [startup] Downloading mods: pending destinations ["iris-neoforge-1.8.14-beta.1+mc1.21.1.jar"]
+[ 6534.68s] [INFO] Downloading mods: 1 of 1 files, 2.5 MB in 4.8 s (0.5 MB/s)
+[ 6536.25s] [INFO] [startup] Asset index: checked 1 files in 0 ms, 0 downloads needed
+[ 6536.26s] [INFO] install: runtime and asset plan done at 17 ms
+[ 6536.26s] [INFO] library check: 7 checksummed (7 unchanged since an earlier check), 0 fetched again
+[ 6536.28s] [INFO] [startup] Downloading game files: checked 108 files in 18 ms, 0 downloads needed
+[ 6536.28s] [INFO] install: files checked at 36 ms
+[ 6536.28s] [INFO] install: done at 37 ms
+[ 6536.28s] [INFO] ready to start in 8112ms: default settings 0ms, shared files sync 54ms, read version 3ms, pick loader 0ms, vanilla files 44ms, loader profile 4ms, game files + arctic session 8005ms, JVM arguments + startup cache 0ms
+[ 6538.60s] [INFO] launching: <home>\AppData\Local\ArcticLauncher\runtimes\java-runtime-delta\bin\javaw.exe -Xms512M -Xmx3072M -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -Darctic.launcher=0.7.10 -Darctic.iris=0 -Darctic.localUtcOffsetSeconds=28800 -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -Dorg.lwjgl.system.stackSize=1024 -Xlog:async -Xlog:safepoint*=info,gc*=info:file=<home>/Downloads/test folder/test-instance/logs/jvm-gc.log:time,uptime,level,tags:filecount=3,filesize=5m -XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump -Djava.library.path=<home>\AppData\Local\ArcticLauncher\shared\versions\neoforge-21.1.268\natives -Djna.tmpdir=<home>\AppData\Local\ArcticLauncher\shared\versions\neoforge-21.1.268\natives -Dorg.lwjgl.system.SharedLibraryExtractPath=<home>\AppData\Local\ArcticLauncher\shared\versions\neoforge-21.1.268\natives -Dio.netty.native.workdir=<home>\AppData\Local\ArcticLauncher\shared\versions\neoforge-21.1.268\natives -Dminecraft.launcher.brand=arctic-launcher -Dminecraft.launcher.version=0.7.10 -cp <classpath> -Djava.net.preferIPv6Addresses=system -DignoreList=client-extra,neoforge-21.1.268.jar -DlibraryDirectory=<home>\AppData\Local\ArcticLauncher\shared\libraries -p <home>\AppData\Local\ArcticLauncher\shared\libraries/cpw/mods/bootstraplauncher/2.0.2/bootstraplauncher-2.0.2.jar;<home>\AppData\Local\ArcticLauncher\shared\libraries/cpw/mods/securejarhandler/3.0.8/securejarhandler-3.0.8.jar;<home>\AppData\Local\ArcticLauncher\shared\libraries/org/ow2/asm/asm-commons/9.10.1/asm-commons-9.10.1.jar;<home>\AppData\Local\ArcticLauncher\shared\libraries/org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar;<home>\AppData\Local\ArcticLauncher\shared\libraries/org/ow2/asm/asm-analysis/9.10.1/asm-analysis-9.10.1.jar;<home>\AppData\Local\ArcticLauncher\shared\libraries/org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar;<home>\AppData\Local\ArcticLauncher\shared\libraries/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar;<home>\AppData\Local\ArcticLauncher\shared\libraries/net/neoforged/JarJarFileSystems/0.4.1/JarJarFileSystems-0.4.1.jar --add-modules ALL-MODULE-PATH --add-opens java.base/java.util.jar=cpw.mods.securejarhandler --add-opens java.base/java.lang.invoke=cpw.mods.securejarhandler --add-exports java.base/sun.security.util=cpw.mods.securejarhandler --add-exports jdk.naming.dns/com.sun.jndi.dns=java.naming -Dlog4j.configurationFile=<home>\AppData\Local\ArcticLauncher\shared\assets\log_configs\client-1.12.xml cpw.mods.bootstraplauncher.BootstrapLauncher --username <hidden> --version neoforge-21.1.268 --gameDir <home>\Downloads\test folder\test-instance --assetsDir <home>\AppData\Local\ArcticLauncher\shared\assets --assetIndex 17 --uuid <hidden> --accessToken <hidden> --clientId <hidden> --xuid <hidden> --userType legacy --versionType release --width 854 --height 480 --quickPlaySingleplayer New World --fml.neoForgeVersion 21.1.268 --fml.fmlVersion 4.0.45 --fml.mcVersion 1.21.1 --fml.neoFormVersion 20240808.144430 --launchTarget forgeclient
+[ 6538.68s] [INFO] [startup] named Java runtime checked in 70 ms
+[ 6538.68s] [INFO] GPU preference for <home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe: before=Some("GpuPreference=2;"); requested high performance=true
+[ 6538.68s] [INFO] [Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=<ip>; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=<ip>; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 14056800 bytes @1797570864; lib/modules: 62149462 bytes @1797571048; used build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 14056800 bytes @1797570864; lib/modules: 62149462 bytes @1797571048
+[ 6538.68s] [INFO] [Arctic diagnostics] data folder: default
+[ 6538.70s] [INFO] [startup] Java process started in 99 ms (pid 8296)
+[ 6538.71s] [INFO] [startup] Play to Java process: 10575 ms
+[ 6589.82s] [INFO] [Arctic diagnostics] process ended after 51093 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=8296 launch=1a2b1f771b7-101c-2; shutdown hook: exit tracer was not running, so this is unknown; window not opened (game folder <home>\Downloads\test folder\test-instance)
+
+---- java ----
+Java java-runtime-delta, flags: -Xms512M -Xmx3072M -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -Darctic.launcher=0.7.10 -Darctic.iris=0 -Darctic.localUtcOffsetSeconds=28800 -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -Dorg.lwjgl.system.stackSize=1024 -Xlog:async -Xlog:jvm-gc.log:time,uptime,level,tags:filecount=3,filesize=5m -XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump -Djava.library.path=natives -Djna.tmpdir=natives -Dorg.lwjgl.system.SharedLibraryExtractPath=natives -Dio.netty.native.workdir=natives -Dminecraft.launcher.brand=arctic-launcher -Dminecraft.launcher.version=0.7.10 -Djava.net.preferIPv6Addresses=system -DignoreList=client-extra,neoforge-21.1.268.jar -DlibraryDirectory=libraries -p | classpath: earlydisplay-4.0.45.jar, loader-4.0.45.jar, at-modlauncher-10.0.1.jar, accesstransformers-10.0.1.jar, bus-8.0.5.jar, coremods-7.0.3.jar, modlauncher-11.0.5.jar, mergetool-2.0.0-api.jar, toml-3.8.3.jar, core-3.8.3.jar, JarJarSelector-0.4.1.jar, JarJarMetadata-0.4.1.jar, maven-artifact-3.8.5.jar, typetools-0.6.3.jar, terminalconsoleappender-1.3.0.jar, sponge-mixin-0.16.4+mixin.0.8.7.jar, nashorn-core-15.4.jar, commons-lang3-3.14.0.jar, bootstraplauncher-2.0.2.jar, securejarhandler-3.0.8.jar, asm-commons-9.10.1.jar, asm-util-9.10.1.jar, asm-analysis-9.10.1.jar, asm-tree-9.10.1.jar, asm-9.10.1.jar, JarJarFileSystems-0.4.1.jar, jopt-simple-5.0.4.jar, commons-io-2.15.1.jar, logging-1.2.7.jar, log4j-slf4j2-impl-2.22.1.jar, log4j-core-2.22.1.jar, log4j-api-2.22.1.jar, guava-32.1.2-jre.jar, gson-2.10.1.jar, slf4j-api-2.0.9.jar, antlr4-runtime-4.13.1.jar, srgutils-0.4.15.jar, plexus-utils-3.3.0.jar, jline-reader-3.20.0.jar, noexception-1.7.1.jar, failureaccess-1.0.1.jar, listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar, jsr305-3.0.2.jar, checker-qual-3.33.0.jar, error_prone_annotations-2.18.0.jar, j2objc-annotations-2.8.jar, jline-terminal-3.20.0.jar, oshi-core-6.4.10.jar, icu4j-73.2.jar, authlib-6.0.54.jar, blocklist-1.0.10.jar, brigadier-1.3.10.jar, datafixerupper-8.0.16.jar, patchy-2.2.10.jar, text2speech-1.17.9.jar, commons-codec-1.16.0.jar, commons-logging-1.2.jar, netty-buffer-4.1.97.Final.jar, netty-codec-4.1.97.Final.jar, netty-common-4.1.97.Final.jar, netty-handler-4.1.97.Final.jar, netty-resolver-4.1.97.Final.jar, netty-transport-classes-epoll-4.1.97.Final.jar, netty-transport-native-unix-common-4.1.97.Final.jar, netty-transport-4.1.97.Final.jar, fastutil-8.5.12.jar, jna-platform-5.14.0.jar, jna-5.14.0.jar, commons-compress-1.26.0.jar, httpclient-4.5.13.jar, httpcore-4.4.16.jar, jorbis-0.0.17.jar, joml-1.10.5.jar, lwjgl-freetype-3.3.3.jar, lwjgl-freetype-3.3.3-natives-windows.jar, lwjgl-freetype-3.3.3-natives-windows-arm64.jar, lwjgl-freetype-3.3.3-natives-windows-x86.jar, lwjgl-glfw-3.3.3.jar, lwjgl-glfw-3.3.3-natives-windows.jar, lwjgl-glfw-3.3.3-natives-windows-arm64.jar, lwjgl-glfw-3.3.3-natives-windows-x86.jar, lwjgl-jemalloc-3.3.3.jar, lwjgl-jemalloc-3.3.3-natives-windows.jar, lwjgl-jemalloc-3.3.3-natives-windows-arm64.jar, lwjgl-jemalloc-3.3.3-natives-windows-x86.jar, lwjgl-openal-3.3.3.jar, lwjgl-openal-3.3.3-natives-windows.jar, lwjgl-openal-3.3.3-natives-windows-arm64.jar, lwjgl-openal-3.3.3-natives-windows-x86.jar, lwjgl-opengl-3.3.3.jar, lwjgl-opengl-3.3.3-natives-windows.jar, lwjgl-opengl-3.3.3-natives-windows-arm64.jar, lwjgl-opengl-3.3.3-natives-windows-x86.jar, lwjgl-stb-3.3.3.jar, lwjgl-stb-3.3.3-natives-windows.jar, lwjgl-stb-3.3.3-natives-windows-arm64.jar, lwjgl-stb-3.3.3-natives-windows-x86.jar, lwjgl-tinyfd-3.3.3.jar, lwjgl-tinyfd-3.3.3-natives-windows.jar, lwjgl-tinyfd-3.3.3-natives-windows-arm64.jar, lwjgl-tinyfd-3.3.3-natives-windows-x86.jar, lwjgl-3.3.3.jar, lwjgl-3.3.3-natives-windows.jar, lwjgl-3.3.3-natives-windows-arm64.jar, lwjgl-3.3.3-natives-windows-x86.jar, lz4-java-1.8.0.jar, neoforge-21.1.268.jar
+(exit code 1 (0x00000001; no known NTSTATUS name))
+run: ended after 53 s; 587 lines printed; logs/latest.log: 32461 bytes; crash report or hs_err: none

@@ -1,0 +1,281 @@
+Exit signals:
+  launch id=1a2b2295b00-38e4-4 pid=7028 heap=5120_MB; other game instance on this directory: none
+  game pid 7028, launch id 1a2b2295b00-38e4-4
+  shutdown hook: exit tracer was not running, so this is unknown
+  exit trace (System.exit/Runtime.halt caller): none recorded
+
+
+---- Java runtime ----
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=1.8.0_51; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=1.8.0_51; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798278415; lib/modules: missing; used build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798278415; lib/modules: missing
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+
+---- Windows ----
+Windows 10 Home (version 10.0, build 19045)
+
+---- child stdout/stderr ----
+[stdout]   <log4j:Event logger="LaunchWrapper" timestamp="1798285384879" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Loading tweak class name net.minecraftforge.fml.common.launcher.FMLTweaker]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="LaunchWrapper" timestamp="1798285384912" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Using primary tweak class name net.minecraftforge.fml.common.launcher.FMLTweaker]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="LaunchWrapper" timestamp="1798285384912" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Calling tweak class net.minecraftforge.fml.common.launcher.FMLTweaker]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FML" timestamp="1798285384920" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Forge Mod Loader version 14.23.5.2859 for Minecraft 1.12.2 loading]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FML" timestamp="1798285384921" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Java is Java HotSpot(TM) 64-Bit Server VM, version 1.8.0_51, running on Windows 8.1:amd64:6.3, installed at <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FML" timestamp="1798285384995" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Searching <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\mods for mods]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FML" timestamp="1798285384998" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Searching <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\mods\1.12.2 for mods]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FML" timestamp="1798285385002" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Loading tweaker org.spongepowered.asm.launch.MixinTweaker from _supermartijn642corelib-1.1.16-forge-mc1.12.jar]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FML" timestamp="1798285385004" level="WARN" thread="main">
+[stdout]     <log4j:Message><![CDATA[Found FMLCorePluginContainsFMLMod marker in aperture-1.8.1-1.12.2.jar. This is not recommended, @Mods should be in a separate jar from the coremod.]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FML" timestamp="1798285385005" level="WARN" thread="main">
+[stdout]     <log4j:Message><![CDATA[The coremod mchorse.aperture.core.APCoreMod does not have a MCVersion annotation, it may cause issues with this version of Minecraft]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FML" timestamp="1798285385005" level="WARN" thread="main">
+[stdout]     <log4j:Message><![CDATA[The coremod APCoreMod (mchorse.aperture.core.APCoreMod) is not signed!]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FML" timestamp="1798285385009" level="WARN" thread="main">
+[stdout]     <log4j:Message><![CDATA[Found FMLCorePluginContainsFMLMod marker in ColorUtility-universal-1.0.4.jar. This is not recommended, @Mods should be in a separate jar from the coremod.]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FML" timestamp="1798285385010" level="WARN" thread="main">
+[stdout]     <log4j:Message><![CDATA[The coremod com.Axeryok.ColorUtility.ColorUtilityCorePlugin does not have a MCVersion annotation, it may cause issues with this version of Minecraft]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FML" timestamp="1798285385010" level="WARN" thread="main">
+[stdout]     <log4j:Message><![CDATA[The coremod ColorUtilityCorePlugin (com.Axeryok.ColorUtility.ColorUtilityCorePlugin) is not signed!]]></log4j:Message>
+[stdout]   </log4j:Event>
+[1538 lines omitted]
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798285426914" level="INFO" thread="Client thread">
+[stdout]     <log4j:Message><![CDATA[[goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraftforge.fml.common.LoadController.distributeStateMessage(LoadController.java:136)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798285426915" level="INFO" thread="Client thread">
+[stdout]     <log4j:Message><![CDATA[[goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraftforge.fml.common.Loader.preinitializeMods(Loader.java:629)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798285426915" level="INFO" thread="Client thread">
+[stdout]     <log4j:Message><![CDATA[[goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraftforge.fml.client.FMLClientHandler.beginMinecraftLoading(FMLClientHandler.java:252)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798285426915" level="INFO" thread="Client thread">
+[stdout]     <log4j:Message><![CDATA[[goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraft.client.Minecraft.func_71384_a(Minecraft.java:467)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798285426915" level="INFO" thread="Client thread">
+[stdout]     <log4j:Message><![CDATA[[goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraft.client.Minecraft.func_99999_d(Minecraft.java:378)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798285426915" level="INFO" thread="Client thread">
+[stdout]     <log4j:Message><![CDATA[[goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraft.client.main.Main.main(SourceFile:123)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798285426915" level="INFO" thread="Client thread">
+[stdout]     <log4j:Message><![CDATA[[goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at sun.reflect.NativeMethodAccessorImpl.invoke0(Native Method)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798285426915" level="INFO" thread="Client thread">
+[stdout]     <log4j:Message><![CDATA[[goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at sun.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:62)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798285426915" level="INFO" thread="Client thread">
+[stdout]     <log4j:Message><![CDATA[[goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at sun.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798285426915" level="INFO" thread="Client thread">
+[stdout]     <log4j:Message><![CDATA[[goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at java.lang.reflect.Method.invoke(Method.java:497)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798285426915" level="INFO" thread="Client thread">
+[stdout]     <log4j:Message><![CDATA[[goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraft.launchwrapper.Launch.launch(Launch.java:135)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798285426915" level="INFO" thread="Client thread">
+[stdout]     <log4j:Message><![CDATA[[goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraft.launchwrapper.Launch.main(Launch.java:28)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stderr] Dec 26, 2026 2:43:46 PM goblinbob.mobends.core.connection.ConnectionManager setup
+[stderr] SEVERE: Connection timed out: connect
+---- instance mods (file name | mod version, when known) ----
+BiblioCraft-v2.4.6-1.12.2.jar | 2.4.6
+CTM-MC1.12.2-1.0.2.31.jar | MC1.12.2-1.0.2.31
+Carpenters-Blocks-v3.4.0-poc.6-MC-1.12.2.jar | 3.4.0-poc.6
+Chisel-MC1.12.2-1.0.2.45.jar | MC1.12.2-1.0.2.45
+ColorUtility-universal-1.0.4.jar
+CreativeCore_v1.10.71_mc1.12.2.jar | 1.10
+CustomNPCs_1.12.2-(05Jul20).jar | 1.12
+Decocraft-2.6.3.7_1.12.2.jar | 2.6.3.7_1.12.2
+Doom-Items-Mod-1.12.2-1.4.1.jar | 1.4.1
+ExtraBitManipulation-1.12.2-3.4.1.jar | 1.12.2-3.4.1
+Fish's+Undead+Rising-1.4.0.jar | 1.4.0
+FoamFix-0.10.15-1.12.2.jar | @VERSION@
+FpsReducer-mc1.12.2-1.20.jar | mc1.12.2-1.20
+GoldenAerotransport-3.3.1-hot-fix.jar
+Horror+Elements+mod+1.12.2_7.0.jar | 1.0.0
+Immersive+Vehicles-1.12.2-22.12.0.jar | 22.12.0
+Instant Massive Structures Mod 1.12.2.jar | 1.0
+JMR-1.7-1.12.2.jar | 1.6
+Last_for_New.jar | 1.0.0
+MAO_1.12.2_v0.2.3.jar | 0.2.3
+MCglTF-1.12.2-Forge-2.0.3.0.jar | 1.12.2-Forge-2.0.3.0
+Mo'Deco+V1.5.jar | 1.0.0
+MoBends_1.12.2-1.2.1-19.12.21.jar | 1.2.1
+MoarSigns_1.12.2_6.0.0.11.jar | 6.0.0.11
+NiftyBlocks_Mod_1.12.2.jar
+OfflineSkins-1.12.2-v6.jar | 1.12.2-v6
+OpenTerrainGenerator-1.12.2-v9.5-R1.jar | 1.12.2-v9.5-R1
+OptiFine-1.12.2_HD_U_G5.jar
+PTRLib-1.0.5.jar | 1.0.5
+Patchouli-1.0-23.6.jar | 1.0-23.6
+RemoveHudButNotHand_1.12.2_2.0.0.0.jar
+RemoveMouseoverHighlight-1.0.jar | 1.0
+SCP+Lockdown-1.12.2-2.4.2-release.jar | 2.4.2
+SCPL-xk-unity-1.7.7.jar | 1.7.7
+SGCraft_1.1_mc1.12.2.jar | 1.14.2-mc1.12.2
+SRParasites-1.12.2v1.9.12.jar | 1.9.12
+SmoothFont-mc1.12.2-2.1.4.jar | mc1.12.2-2.1.4
+SoWatDiKhapVN's Modern Mod v1.6 (1.12.2).jar | 1.0.0
+Tomanos-Vehicle-Mod-1.12.2 (1).jar | 1.0.1
+VariedCommodities_1.12.2-31Mar23.jar
+_supermartijn642corelib-1.1.16-forge-mc1.12.jar | 1.1.16
+aperture-1.8.1-1.12.2.jar | 1.8.1-1.12.2
+chiselsandbits-14.33.jar | 14.33
+coroutil-1.12.1-1.2.37.jar | 1.12.1-1.2.37
+dynamictrees-1.12.2-0.9.29.jar | 1.12.2-0.9.29
+effortlessbuilding-1.12.2-2.16.jar | 1.12.2-2.16
+engineersdecor-1.12.2-1.1.3.jar | 1.1.3
+furniture-6.3.2-1.12.2.jar | 6.3.2
+geckolib-forge-1.12.2-3.0.31.jar
+industrialdecor_1.12.2_v25.1230.jar | V-25.1230
+industrialrenewal_1.12.2-0.21.8.jar | 0.21.8
+infinityeditor-0.15.jar
+ironchest_1.12.2_7.0.72.847.jar | 1.12.2-7.0.67.844
+letsencryptcraft-1.10.2-1.2.0.jar | 1.10.2-1.2.0
+llibrary-1.7.20-1.12.2.jar | 1.7.20-1.12.2
+mclib-2.4.2-1.12.2.jar | 2.4.2-1.12.2
+mcw-bridges-1.0.6b-mc1.12.2.jar | 1.0.6
+mcw-doors-1.0.3-mc1.12.2.jar | 1.0.3
+mcw-fences-1.0.0-mc1.12.2.jar | 1.0.0
+mcw-furniture-1.0.1-mc1.12.2beta.jar | 1.0.1
+mcw-trapdoors-1.0.3-mc1.12.2.jar | 1.0.3
+mcw-windows-1.0.0-mc1.12.2.jar | 1.0.0
+money-of-the-world.jar
+mw_2.0-0.4.5.2_mc1.12.2.jar | 0.4.5.2
+subcommonlib-sublib-1.12.2-1.2.0.4.jar | sublib-1.12.2-1.2.0.4
+supermartijn642configlib-1.1.8-forge-mc1.12.jar | 1.1.8
+techguns-1.12.2-2.0.2.0_pre3.2.jar | 1.12.2-2.0.2.0
+u_team_core-1.12.2-2.2.5.255.jar | 2.2.5.255
+useful_backpacks-1.12.2-1.5.4.85.jar | 1.5.4.85
+worldedit-forge-mc1.12.2-6.1.10-dist.jar | 6.1.10-SNAPSHOT;e6b38e8
+
+---- memory ----
+15990 MB total, 12415 MB free
+
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at goblinbob.mobends.core.connection.ConnectionManager.<init>(ConnectionManager.java:28)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at goblinbob.mobends.core.connection.ConnectionManager.<init>(ConnectionManager.java:16)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at goblinbob.mobends.core.connection.ConnectionManager$Factory.preInit(ConnectionManager.java:92)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at goblinbob.mobends.core.Core.preInit(Core.java:40)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at goblinbob.mobends.core.CoreClient.preInit(CoreClient.java:46)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at goblinbob.mobends.standard.main.MoBends.preInit(MoBends.java:36)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at sun.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at sun.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:62)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at sun.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at java.lang.reflect.Method.invoke(Method.java:497)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraftforge.fml.common.FMLModContainer.handleModStateEvent(FMLModContainer.java:637)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at sun.reflect.GeneratedMethodAccessor3.invoke(Unknown Source)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at sun.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at java.lang.reflect.Method.invoke(Method.java:497)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at com.google.common.eventbus.Subscriber.invokeSubscriberMethod(Subscriber.java:91)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at com.google.common.eventbus.Subscriber$SynchronizedSubscriber.invokeSubscriberMethod(Subscriber.java:150)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at com.google.common.eventbus.Subscriber$1.run(Subscriber.java:76)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at com.google.common.util.concurrent.MoreExecutors$DirectExecutor.execute(MoreExecutors.java:399)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at com.google.common.eventbus.Subscriber.dispatchEvent(Subscriber.java:71)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at com.google.common.eventbus.Dispatcher$PerThreadQueuedDispatcher.dispatch(Dispatcher.java:116)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at com.google.common.eventbus.EventBus.post(EventBus.java:217)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraftforge.fml.common.LoadController.sendEventToModContainer(LoadController.java:219)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraftforge.fml.common.LoadController.propogateStateMessage(LoadController.java:197)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at sun.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at sun.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:62)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at sun.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at java.lang.reflect.Method.invoke(Method.java:497)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at com.google.common.eventbus.Subscriber.invokeSubscriberMethod(Subscriber.java:91)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at com.google.common.eventbus.Subscriber$SynchronizedSubscriber.invokeSubscriberMethod(Subscriber.java:150)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at com.google.common.eventbus.Subscriber$1.run(Subscriber.java:76)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at com.google.common.util.concurrent.MoreExecutors$DirectExecutor.execute(MoreExecutors.java:399)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at com.google.common.eventbus.Subscriber.dispatchEvent(Subscriber.java:71)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at com.google.common.eventbus.Dispatcher$PerThreadQueuedDispatcher.dispatch(Dispatcher.java:116)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at com.google.common.eventbus.EventBus.post(EventBus.java:217)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraftforge.fml.common.LoadController.distributeStateMessage(LoadController.java:136)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraftforge.fml.common.Loader.preinitializeMods(Loader.java:629)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraftforge.fml.client.FMLClientHandler.beginMinecraftLoading(FMLClientHandler.java:252)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraft.client.Minecraft.func_71384_a(Minecraft.java:467)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraft.client.Minecraft.func_99999_d(Minecraft.java:378)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraft.client.main.Main.main(SourceFile:123)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at sun.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at sun.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:62)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at sun.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at java.lang.reflect.Method.invoke(Method.java:497)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraft.launchwrapper.Launch.launch(Launch.java:135)
+[14:43:46] [Client thread/INFO]: [goblinbob.mobends.core.connection.ConnectionManager:setup:56]: 	at net.minecraft.launchwrapper.Launch.main(Launch.java:28)
+
+---- initial output ----
+──── Launching test-instance (1.12.2) as brksfrb ────
+[Arctic diagnostics] launch id=1a2b2295b00-38e4-4 pid=7028 heap=5120_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=4 [NVIDIA GeForce RTX 2080 (driver 32.0.16.2147, 11-28-2026), NVIDIA GeForce RTX 2080 (driver 32.0.16.2147, 11-28-2026), NVIDIA GeForce RTX 2080 (driver 32.0.16.2147, 11-28-2026), NVIDIA GeForce RTX 2080 (driver 32.0.16.2147, 11-28-2026)] (display devices, not a physical GPU inventory)
+[14:43:04] [main/INFO] Loading tweak class name net.minecraftforge.fml.common.launcher.FMLTweaker
+[14:43:04] [main/INFO] Using primary tweak class name net.minecraftforge.fml.common.launcher.FMLTweaker
+[14:43:04] [main/INFO] Calling tweak class net.minecraftforge.fml.common.launcher.FMLTweaker
+[14:43:04] [main/INFO] Forge Mod Loader version 14.23.5.2859 for Minecraft 1.12.2 loading
+[14:43:04] [main/INFO] Java is Java HotSpot(TM) 64-Bit Server VM, version 1.8.0_51, running on Windows 8.1:amd64:6.3, installed at <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client
+[14:43:04] [main/INFO] Searching <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\mods for mods
+[14:43:04] [main/INFO] Searching <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\mods\1.12.2 for mods
+
+
+---- diagnostics ----
+[Arctic diagnostics] launch id=1a2b2295b00-38e4-4 pid=7028 heap=5120_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=4 [NVIDIA GeForce RTX 2080 (driver 32.0.16.2147, 11-28-2026), NVIDIA GeForce RTX 2080 (driver 32.0.16.2147, 11-28-2026), NVIDIA GeForce RTX 2080 (driver 32.0.16.2147, 11-28-2026), NVIDIA GeForce RTX 2080 (driver 32.0.16.2147, 11-28-2026)] (display devices, not a physical GPU inventory)
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=1.8.0_51; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=1.8.0_51; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798278415; lib/modules: missing; used build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798278415; lib/modules: missing
+[Arctic diagnostics] data folder: default
+[Arctic diagnostics] launch id=1a2b2295b00-38e4-4 pid=7028 heap=5120_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=4 [NVIDIA GeForce RTX 2080 (driver 32.0.16.2147, 11-28-2026), NVIDIA GeForce RTX 2080 (driver 32.0.16.2147, 11-28-2026), NVIDIA GeForce RTX 2080 (driver 32.0.16.2147, 11-28-2026), NVIDIA GeForce RTX 2080 (driver 32.0.16.2147, 11-28-2026)] (display devices, not a physical GPU inventory)
+
+
+---- launcher log ----
+[ 1698.68s] [INFO] [startup] named Java runtime checked in 4 ms
+[ 1698.68s] [INFO] GPU preference for <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe: before=Some("GpuPreference=2;"); requested high performance=true
+[ 1698.68s] [INFO] [Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=1.8.0_51; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=1.8.0_51; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798278415; lib/modules: missing; used build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798278415; lib/modules: missing
+[ 1698.68s] [INFO] [Arctic diagnostics] data folder: default
+[ 1698.69s] [INFO] [startup] Java process started in 14 ms (pid 7788)
+[ 1698.69s] [INFO] [startup] Play to Java process: 834 ms
+[ 1703.07s] [INFO] focused the game window
+[ 2295.93s] [INFO] [Arctic diagnostics] process ended after 597219 ms; exit code -1 (0xFFFFFFFF; no known NTSTATUS name); pid=7788 launch=1a2b2173850-38e4-3; shutdown hook: exit tracer was not running, so this is unknown; window opened (game folder <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft)
+[ 2511.84s] [INFO] 3D preview: 24-bit depth buffer
+[ 2886.58s] [INFO] [startup] Asset index: checked 1 files in 0 ms, 0 downloads needed
+[ 2886.58s] [INFO] install: runtime and asset plan done at 3 ms
+[ 2886.59s] [INFO] [startup] Downloading game files: checked 37 files in 11 ms, 0 downloads needed
+[ 2886.59s] [INFO] install: files checked at 15 ms
+[ 2886.59s] [INFO] install: done at 17 ms
+[ 2886.94s] [INFO] [startup] Asset index: checked 1 files in 0 ms, 0 downloads needed
+[ 2886.94s] [INFO] install: runtime and asset plan done at 1 ms
+[ 2886.94s] [INFO] library check: 2 checksummed (2 unchanged since an earlier check), 0 fetched again
+[ 2886.94s] [INFO] [startup] Downloading game files: checked 56 files in 3 ms, 0 downloads needed
+[ 2886.95s] [INFO] install: files checked at 5 ms
+[ 2886.95s] [INFO] install: done at 6 ms
+[ 2886.95s] [INFO] ready to start in 387ms: default settings 0ms, shared files sync 15ms, read version 1ms, vanilla files 18ms, during vanilla files: pick loader 0ms, waiting for loader and mods 0ms, loader profile 0ms, arctic client 0ms, performance mods 0ms, game files + arctic session 350ms, JVM arguments + startup cache 1ms
+[ 2887.20s] [INFO] launching: <home>\AppData\Local\ArcticLauncher\runtimes\jre-legacy\bin\javaw.exe -Xms512M -Xmx5120M -Darctic.launcher=0.7.11 -Darctic.iris=0 -Darctic.localUtcOffsetSeconds=10800 -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -Dorg.lwjgl.system.stackSize=1024 -Xloggc:<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\logs\jvm-gc.log -XX:+PrintGCDetails -XX:+PrintGCDateStamps -XX:+PrintGCApplicationStoppedTime -XX:+UseGCLogFileRotation -XX:NumberOfGCLogFiles=3 -XX:GCLogFileSize=5M -Djavax.net.ssl.trustStore=<home>\AppData\Local\ArcticLauncher\cache\java8-truststore.jks -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=JKS -Djava.library.path=<home>\AppData\Local\ArcticLauncher\shared\versions\1.12.2-forge-14.23.5.2859\natives -cp <classpath> -Dlog4j.configurationFile=<home>\AppData\Local\ArcticLauncher\shared\assets\log_configs\client-1.12.xml net.minecraft.launchwrapper.Launch --username <hidden> --version 1.12.2-forge-14.23.5.2859 --gameDir <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft --assetsDir <home>\AppData\Local\ArcticLauncher\shared\assets --assetIndex 1.12 --uuid <hidden> --accessToken <hidden> --userType legacy --tweakClass net.minecraftforge.fml.common.launcher.FMLTweaker --versionType Forge --fullscreen
+[ 2887.21s] [INFO] [startup] named Java runtime checked in 7 ms
+[ 2887.21s] [INFO] GPU preference for <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe: before=Some("GpuPreference=2;"); requested high performance=true
+[ 2887.21s] [INFO] [Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=1.8.0_51; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=1.8.0_51; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798278415; lib/modules: missing; used build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798278415; lib/modules: missing
+[ 2887.21s] [INFO] [Arctic diagnostics] data folder: default
+[ 2887.22s] [INFO] [startup] Java process started in 18 ms (pid 7028)
+[ 2887.22s] [INFO] [startup] Play to Java process: 701 ms
+[ 2891.75s] [INFO] focused the game window
+[ 2942.01s] [INFO] [Arctic diagnostics] process ended after 54794 ms; exit code -805306369 (0xCFFFFFFF; undocumented Windows exit code; hang termination or native failure, not enough evidence to distinguish); pid=7028 launch=1a2b2295b00-38e4-4; shutdown hook: exit tracer was not running, so this is unknown; window opened (game folder <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft)
+
+---- java ----
+Java jre-legacy, flags: -Xms512M -Xmx5120M -Darctic.launcher=0.7.11 -Darctic.iris=0 -Darctic.localUtcOffsetSeconds=10800 -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -Dorg.lwjgl.system.stackSize=1024 -Xloggc:jvm-gc.log -XX:+PrintGCDetails -XX:+PrintGCDateStamps -XX:+PrintGCApplicationStoppedTime -XX:+UseGCLogFileRotation -XX:NumberOfGCLogFiles=3 -XX:GCLogFileSize=5M -Djavax.net.ssl.trustStore=java8-truststore.jks -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=JKS -Djava.library.path=natives -Dlog4j.configurationFile=client-1.12.xml | classpath: forge-1.12.2-14.23.5.2859.jar, asm-debug-all-5.2.jar, launchwrapper-1.12.jar, jline-3.5.1.jar, akka-actor_2.11-2.3.3.jar, config-1.2.1.jar, scala-actors-migration_2.11-1.1.0.jar, scala-compiler-2.11.1.jar, scala-continuations-library_2.11-1.0.2_mc.jar, scala-continuations-plugin_2.11.1-1.0.2_mc.jar, scala-library-2.11.1.jar, scala-parser-combinators_2.11-1.0.1.jar, scala-reflect-2.11.1.jar, scala-swing_2.11-1.0.1.jar, scala-xml_2.11-1.0.2.jar, lzma-0.0.1.jar, vecmath-1.5.2.jar, trove4j-3.0.3.jar, maven-artifact-3.5.3.jar, jopt-simple-5.0.3.jar, log4j-api-2.15.0.jar, log4j-core-2.15.0.jar, log4j-slf4j18-impl-2.15.0.jar, patchy-1.3.9.jar, oshi-core-1.1.jar, jna-4.4.0.jar, platform-3.4.0.jar, icu4j-core-mojang-51.2.jar, codecjorbis-20101023.jar, codecwav-20101023.jar, libraryjavasound-20101123.jar, librarylwjglopenal-20100824.jar, soundsystem-20120107.jar, netty-all-4.1.9.Final.jar, guava-21.0.jar, commons-lang3-3.5.jar, commons-io-2.5.jar, commons-codec-1.10.jar, jinput-2.0.5.jar, jutils-1.0.0.jar, gson-2.8.0.jar, authlib-1.5.25.jar, realms-1.10.22.jar, commons-compress-1.8.1.jar, httpclient-4.3.3.jar, commons-logging-1.1.3.jar, httpcore-4.3.2.jar, fastutil-7.1.0.jar, lwjgl-2.9.4-nightly-20150209.jar, lwjgl_util-2.9.4-nightly-20150209.jar, lwjgl-platform-2.9.4-nightly-20150209.jar, text2speech-1.10.3.jar, 1.12.2-forge-14.23.5.2859.jar
+(exit code -805306369 (0xCFFFFFFF; undocumented Windows exit code; hang termination or native failure, not enough evidence to distinguish))
+run: ended after 55 s; 1619 lines printed; logs/latest.log: 78916 bytes; crash report or hs_err: none

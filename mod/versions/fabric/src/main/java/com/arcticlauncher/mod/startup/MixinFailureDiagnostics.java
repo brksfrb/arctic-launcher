@@ -40,6 +40,8 @@ public final class MixinFailureDiagnostics {
 		// Loading diagnostics' own dependencies can reenter Knot. Keep the first/deepest failures
 		// and the latest failure (which may be fatal after preloader failures were swallowed).
 		if (reporting || FAILURES.containsKey(name)) return;
+		// The preloader asked for a mixin class, which Mixin refuses by design: not a failure.
+		if (isPreloaderIllegalLoad(Thread.currentThread(), error)) return;
 		reporting = true;
 		try {
 			Thread thread = Thread.currentThread();
@@ -109,6 +111,10 @@ public final class MixinFailureDiagnostics {
 		} finally {
 			reporting = false;
 		}
+	}
+
+	static boolean isPreloaderIllegalLoad(Thread thread, Throwable error) {
+		return thread.getName().startsWith("arctic-preload-") && Preloader.isIllegalClassLoad(error);
 	}
 
 	static String methods(byte[] input) {

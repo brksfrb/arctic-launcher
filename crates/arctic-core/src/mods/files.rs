@@ -104,6 +104,11 @@ pub(super) fn exists(mods_dir: &Path, base: &str) -> bool {
     enabled_path(mods_dir, base).is_file() || disabled_path(mods_dir, base).is_file()
 }
 
+/// Whether the enabled form of a mod file (not `.jar.disabled`) exists: the one the game loads.
+pub(super) fn enabled_exists(mods_dir: &Path, base: &str) -> bool {
+    enabled_path(mods_dir, base).is_file()
+}
+
 /// Rename to/from `.jar.disabled`. Already in the wanted state is a no-op.
 pub(super) fn set_enabled(mods_dir: &Path, file_name: &str, enabled: bool) -> Result<()> {
     let base = base_name(file_name);

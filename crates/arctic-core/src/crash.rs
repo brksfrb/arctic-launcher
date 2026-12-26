@@ -172,6 +172,9 @@ const RULES: &[Rule] = &[
         // Fabric: "- Mod 'Sodium Extra' (sodium-extra) 0.5 requires any version of fabric-api, which is missing!"
         pattern: r"Mod '([^']+)' \(([^)]+)\) \S+ requires (?:any version|version [^,]+?) of ([\w\-.]+), which is missing",
         explain: |c, text| {
+            if let Some(found) = left_out_or_old_loader(text) {
+                return found;
+            }
             let missing = collect(text, 3);
             let needs = missing.join(", ");
             Diagnosis::new(
@@ -1072,23 +1075,7 @@ fn split_package(a: &str, b: &str, package: &str) -> Diagnosis {
 /// Minecraft version says so ("1.8.3+mc1.21.4"): (the mod's version, the Minecraft version it is
 /// built for, the game's) when that is more than a patch release away from the game.
 fn built_for_another_game(id: &str, text: &str) -> Option<(String, String, String)> {
-    // The report's mod list ("minecraft: Minecraft 26.1.2"), else the loader's log
-    // ("Loading Minecraft 26.1.2 with Fabric Loader", "- minecraft 26.1.2"): a mixin failure at
-    // startup can end the game before any report with a mod list is written (crash #1221).
-    let game = Regex::new(r"(?m)^\s+minecraft: Minecraft (\S+)")
-        .ok()?
-        .captures(text)
-        .or_else(|| {
-            Regex::new(r"(?m)Loading Minecraft (\S+) with ")
-                .ok()?
-                .captures(text)
-        })
-        .or_else(|| {
-            Regex::new(r"(?m)^[ \t|\\]*- minecraft (\S+)[ \t]*$")
-                .ok()?
-                .captures(text)
-        })?[1]
-        .to_owned();
+    let game = running_game(text)?;
     let version = Regex::new(&format!(r"(?m)^\s+{}: .*? (\S+)\s*$", regex::escape(id)))
         .ok()?
         .captures(text)
@@ -1101,15 +1088,250 @@ fn built_for_another_game(id: &str, text: &str) -> Option<(String, String, Strin
             .captures(text)
         })?[1]
         .to_owned();
-    let built_for = crate::crash_conflicts::minecraft_version_of(&version)?;
+    let built_for = other_game_version(&version, &game)?;
+    Some((version, built_for, game))
+}
+
+/// The running Minecraft version: the report's mod list ("minecraft: Minecraft 26.1.2"), else the
+/// loader's log ("Loading Minecraft 26.1.2 with Fabric Loader", "- minecraft 26.1.2"): a failure at
+/// startup can end the game before any report with a mod list is written (crash #1221).
+fn running_game(text: &str) -> Option<String> {
+    Some(
+        Regex::new(r"(?m)^\s+minecraft: Minecraft (\S+)")
+            .ok()?
+            .captures(text)
+            .or_else(|| {
+                Regex::new(r"(?m)Loading Minecraft (\S+) with ")
+                    .ok()?
+                    .captures(text)
+            })
+            .or_else(|| {
+                Regex::new(r"(?m)^[ \t|\\]*- minecraft (\S+)[ \t]*$")
+                    .ok()?
+                    .captures(text)
+            })?[1]
+            .to_owned(),
+    )
+}
+
+/// The Minecraft version a mod version ("1.8.3+mc1.21.4") is built for, when that is more than a
+/// patch release away from `game`.
+fn other_game_version(version: &str, game: &str) -> Option<String> {
+    let built_for = crate::crash_conflicts::minecraft_version_of(version)?;
     let parts = |v: &str| -> Vec<u32> { v.split('.').filter_map(|p| p.parse().ok()).collect() };
-    let (have, want) = (parts(&game), parts(&built_for));
+    let (have, want) = (parts(game), parts(&built_for));
     let at = |p: &[u32], i: usize| p.get(i).copied().unwrap_or(0);
     // 1.21 and 1.21.1 share their mods; 1.21.4 does not.
     let other = at(&have, 0) != at(&want, 0)
         || at(&have, 1) != at(&want, 1)
         || at(&have, 2).abs_diff(at(&want, 2)) > 1;
-    other.then_some((version, built_for, game))
+    other.then_some(built_for)
+}
+
+/// Like [`other_game_version`], but only from the build suffix ("+mc1.21.11", "+26.1"): a mod's own
+/// number ("1.10.7") can look like a Minecraft version.
+fn other_game_version_in_suffix(version: &str, game: &str) -> Option<String> {
+    let (_, suffix) = version.split_once('+')?;
+    other_game_version(suffix, game)
+}
+
+/// Crash #1243: Fabric Loader refuses a class tweaker / access widener written for another
+/// namespace ("Namespace (intermediary) does not match current runtime namespace (official)"):
+/// a mod built for the obfuscated Minecraft 1.21.x on the unobfuscated 26.1+ (or the reverse).
+/// Fabric's dependency check misses it when the mod's `minecraft` range allows the game. The mod
+/// named is often a jar-in-jar module, so it is mapped to its top-level mod in the "Loading N mods:"
+/// tree, and every other top-level mod built for another Minecraft version is named with it.
+fn class_tweaker_namespace(text: &str) -> Option<(Diagnosis, String)> {
+    static NAMESPACE: OnceLock<Regex> = OnceLock::new();
+    static FROM_MOD: OnceLock<Regex> = OnceLock::new();
+    static TOP: OnceLock<Regex> = OnceLock::new();
+    static NESTED: OnceLock<Regex> = OnceLock::new();
+    let namespace = NAMESPACE.get_or_init(|| {
+        Regex::new(r"Namespace \((\w+)\) does not match current runtime namespace \((\w+)\)")
+            .unwrap()
+    });
+    let from_mod = FROM_MOD.get_or_init(|| {
+        Regex::new(r"(?i)Failed to read (?:classTweaker|class tweaker|accessWidener|access widener) file from mod (\S+)")
+            .unwrap()
+    });
+    let evidence = namespace.find(text)?;
+    let mut named: Vec<String> = Vec::new();
+    for c in from_mod.captures_iter(text) {
+        let id = c[1].trim_end_matches(['.', ',', ':']).to_owned();
+        if !named.contains(&id) {
+            named.push(id);
+        }
+    }
+    // The loader's tree: top-level "\t- id version", nested "\t   \\-- id version" / "|-- " / "+-- ".
+    let top = TOP.get_or_init(|| Regex::new(r"^\s*- (\S+) (\S+)\s*$").unwrap());
+    let nested =
+        NESTED.get_or_init(|| Regex::new(r"^[\s|]*[|\\+]-- (\S+)(?: (\S+))?\s*$").unwrap());
+    struct Entry {
+        id: String,
+        version: String,
+        children: Vec<String>,
+    }
+    let mut tree: Vec<Entry> = Vec::new();
+    let mut in_list = false;
+    for line in text.lines() {
+        if in_list {
+            if let Some(c) = top.captures(line) {
+                tree.push(Entry {
+                    id: c[1].to_owned(),
+                    version: c[2].to_owned(),
+                    children: Vec::new(),
+                });
+                continue;
+            }
+            if let Some(c) = nested.captures(line)
+                && let Some(parent) = tree.last_mut()
+            {
+                parent.children.push(c[1].to_owned());
+                continue;
+            }
+            in_list = false;
+        }
+        if is_mod_list_title(line.trim()) {
+            in_list = true;
+            tree.clear();
+        }
+    }
+    let game = running_game(text);
+    // A top-level mod maps to itself; a nested module to the top-level mod whose subtree holds it.
+    // Under several parents, prefer one built for another Minecraft version, else the first.
+    let parent_of = |id: &str| -> Option<usize> {
+        if let Some(i) = tree.iter().position(|e| e.id == id) {
+            return Some(i);
+        }
+        let parents: Vec<usize> = (0..tree.len())
+            .filter(|&i| tree[i].children.iter().any(|n| n == id))
+            .collect();
+        parents
+            .iter()
+            .copied()
+            .find(|&i| {
+                game.as_deref()
+                    .is_some_and(|g| other_game_version_in_suffix(&tree[i].version, g).is_some())
+            })
+            .or_else(|| parents.first().copied())
+    };
+    let mut offenders: Vec<(String, String)> = Vec::new();
+    for id in &named {
+        let (top_id, version) = parent_of(id).map_or_else(
+            || (id.clone(), String::new()),
+            |i| (tree[i].id.clone(), tree[i].version.clone()),
+        );
+        if !offenders.iter().any(|(t, _)| *t == top_id) {
+            offenders.push((top_id, version));
+        }
+    }
+    if offenders.is_empty() {
+        return None;
+    }
+    let shown = |id: &str, version: &str| {
+        let name = mod_display_name(text, id);
+        let version = version.split('+').next().unwrap_or("");
+        if version.is_empty() {
+            name
+        } else {
+            format!("{name} {version}")
+        }
+    };
+    let mut mismatched: Vec<(String, String)> = Vec::new(); // (shown, built for)
+    let mut unknown: Vec<String> = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    for (id, version) in &offenders {
+        ids.push(id.clone());
+        match game
+            .as_deref()
+            .and_then(|g| other_game_version_in_suffix(version, g))
+        {
+            Some(built_for) => mismatched.push((shown(id, version), built_for)),
+            None => unknown.push(shown(id, version)),
+        }
+    }
+    // Other top-level mods built for another Minecraft version fail the same way next.
+    if let Some(game) = game.as_deref() {
+        for e in &tree {
+            if offenders.iter().any(|(id, _)| *id == e.id)
+                || matches!(e.id.as_str(), "minecraft" | "fabricloader" | "java")
+                || !e.version.contains('+')
+            {
+                continue;
+            }
+            if let Some(built_for) = other_game_version_in_suffix(&e.version, game) {
+                ids.push(e.id.clone());
+                mismatched.push((shown(&e.id, &e.version), built_for));
+            }
+        }
+    }
+    let join = |names: &[String]| match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [init @ .., last] => format!("{}, and {last}", init.join(", ")),
+    };
+    let game_text = game.clone().unwrap_or_else(|| "this game".to_owned());
+    let title = if mismatched.is_empty() {
+        format!(
+            "{} ships code for another Minecraft version",
+            join(&unknown)
+        )
+    } else {
+        let mut built: Vec<&str> = Vec::new();
+        for (_, v) in &mismatched {
+            if !built.contains(&v.as_str()) {
+                built.push(v.as_str());
+            }
+        }
+        let names: Vec<String> = mismatched.iter().map(|(n, _)| n.clone()).collect();
+        let verb = if names.len() == 1 { "is" } else { "are" };
+        if built.len() == 1 {
+            format!(
+                "{} {verb} built for {}, not {game_text}",
+                join(&names),
+                built[0]
+            )
+        } else {
+            let each: Vec<String> = mismatched
+                .iter()
+                .map(|(n, v)| format!("{n} (for {v})"))
+                .collect();
+            format!(
+                "{} {verb} built for another Minecraft version than {game_text}",
+                join(&each)
+            )
+        }
+    };
+    let plural = ids.len() > 1;
+    let detail = if mismatched.is_empty() {
+        let what = if unknown.len() == 1 { "It" } else { "They" };
+        format!(
+            "{} contains code for another Minecraft version's mappings (its class tweaker or access widener file is for the {} namespace, but the game uses {}), and the game can't load it. {what} must be updated to a {game_text} version, or removed. Use the instance's Mods page, Look for updates.",
+            join(&unknown),
+            &namespace.captures(text)?[1],
+            &namespace.captures(text)?[2]
+        )
+    } else {
+        let mut detail = format!(
+            "{title}. Get the {game_text} version{} (the instance's Mods page, Look for updates), or remove {}.",
+            if plural { "s" } else { "" },
+            if plural { "them" } else { "it" }
+        );
+        if !unknown.is_empty() {
+            detail.push_str(&format!(
+                " {} also ships code for another Minecraft version's mappings.",
+                join(&unknown)
+            ));
+        }
+        detail
+    };
+    let mut names = ids;
+    names.dedup();
+    Some((
+        Diagnosis::new(title, detail, names),
+        head_of(evidence.as_str(), 2048).to_owned(),
+    ))
 }
 
 fn broken_mod(c: &regex::Captures, text: &str) -> Diagnosis {
@@ -1156,6 +1378,115 @@ fn collect(text: &str, group: usize) -> Vec<String> {
         }
     }
     out
+}
+
+/// Display name of mod `id`: the name Fabric printed for it, else a readable form of the id.
+fn mod_display_name(text: &str, id: &str) -> String {
+    let named = Regex::new(&format!(r"Mod '([^'\r\n]+)' \({}\)", regex::escape(id)))
+        .ok()
+        .and_then(|re| re.captures(text).map(|c| c[1].to_owned()));
+    named.unwrap_or_else(|| match id.to_ascii_lowercase().as_str() {
+        "vulkanmod" => "VulkanMod".to_owned(),
+        other => {
+            let mut chars = other.chars();
+            chars
+                .next()
+                .map(|first| first.to_uppercase().chain(chars).collect())
+                .unwrap_or_default()
+        }
+    })
+}
+
+/// Crash #1239: the dependency Fabric reports as missing is a mod Arctic left out on purpose
+/// (it can't run with another mod: "vulkanmod was left out: it can't run with sodium ..."), so
+/// "add it from Modrinth" would be wrong advice. Also names a mod that needs a newer Fabric Loader
+/// than the instance has, which the same resolution error reports. `None` when neither is the case
+/// (a genuinely missing dependency keeps its usual advice).
+fn left_out_or_old_loader(text: &str) -> Option<Diagnosis> {
+    static LEFT_OUT: OnceLock<Regex> = OnceLock::new();
+    static LOADER: OnceLock<Regex> = OnceLock::new();
+    let left_out = LEFT_OUT.get_or_init(|| {
+        Regex::new(r"(?m)(\S+) was left out: it can't run with (.+?) on Minecraft ").unwrap()
+    });
+    let loader = LOADER.get_or_init(|| {
+        Regex::new(
+            r"Mod '([^'\r\n]+)' \([^)\r\n]+\) (\S+) requires version (\S+) or later of mod 'Fabric Loader' \(fabricloader\), but only the wrong version is present: ([^!\s]+)",
+        )
+        .unwrap()
+    });
+    let left: Vec<(String, String)> = left_out
+        .captures_iter(text)
+        .map(|c| (c[1].to_ascii_lowercase(), c[2].trim().to_owned()))
+        .collect();
+    // (requiring mod, the id it needs that Arctic left out, what that conflicts with)
+    let mut blocked: Vec<(String, String, String)> = Vec::new();
+    for c in compiled()[0].captures_iter(text) {
+        let id = c[3].to_ascii_lowercase();
+        if let Some((_, by)) = left.iter().find(|(gone, _)| *gone == id)
+            && !blocked
+                .iter()
+                .any(|(who, need, _)| *who == c[1] && *need == id)
+        {
+            blocked.push((c[1].to_owned(), id, by.clone()));
+        }
+    }
+    let old: Option<(String, String, String, String)> = loader
+        .captures_iter(text)
+        .max_by(|a, b| compare_versions(&a[3], &b[3]))
+        .map(|c| {
+            (
+                c[1].to_owned(),
+                c[2].to_owned(),
+                c[3].to_owned(),
+                c[4].to_owned(),
+            )
+        });
+    if blocked.is_empty() && old.is_none() {
+        return None;
+    }
+    let mut sentences: Vec<String> = Vec::new();
+    let mut involved: Vec<String> = Vec::new();
+    let mut title = Vec::new();
+    for (who, id, by) in &blocked {
+        let needed = mod_display_name(text, id);
+        let by_name = if by.contains(' ') {
+            by.clone()
+        } else {
+            mod_display_name(text, &by.to_ascii_lowercase())
+        };
+        sentences.push(if by.contains(' ') {
+            format!(
+                "{who} needs {needed}, which can't run alongside {by_name}. Disable {who} or remove that mod."
+            )
+        } else {
+            format!(
+                "{who} needs {needed}, which can't run alongside {by_name}. Disable {who} or remove {by_name}."
+            )
+        });
+        title.push(format!(
+            "{who} needs {needed}, which can't run with {by_name}"
+        ));
+        for name in [who.clone(), by_name] {
+            if !involved.contains(&name) {
+                involved.push(name);
+            }
+        }
+    }
+    let mut fix = None;
+    if let Some((name, version, required, installed)) = &old {
+        sentences.push(format!(
+            "{name} {version} needs Fabric Loader {required} or newer, but this instance has {installed}. Update Fabric Loader in the instance's settings (Loader)."
+        ));
+        title.push(format!("{name} needs Fabric Loader {required} or newer"));
+        if !involved.contains(name) {
+            involved.push(name.clone());
+        }
+        fix = Some(Fix::UpdateLoader);
+    }
+    Some(Diagnosis {
+        fix,
+        ..Diagnosis::new(title.join("; "), sentences.join(" "), involved)
+    })
 }
 
 /// Fabric's missing-dependency reports give the id of the requiring mod.
@@ -1240,10 +1571,33 @@ fn resolver_update_name<'a>(text: &'a str, id: &'a str) -> &'a str {
         .map_or(id, |name| name.as_str())
 }
 
+/// True when the resolver's target for `id` is not newer than every installed version it replaces
+/// (a downgrade or the same version), so it is no use as "update" advice. Build metadata is ignored.
+fn is_not_an_upgrade(text: &str, id: &str, target: &str) -> bool {
+    static PAIR: OnceLock<Regex> = OnceLock::new();
+    let re = PAIR.get_or_init(|| {
+        Regex::new(r"\[([^\s\[\]]+) ([^\s\]]+)\] -> add:\S+ \S+ \S+")
+            .expect("resolver pair pattern is valid")
+    });
+    let base = |v: &str| {
+        v.split_once('+')
+            .map_or(v.to_owned(), |(b, _)| b.to_owned())
+    };
+    let target = base(target);
+    let mut installed = re
+        .captures_iter(text)
+        .filter(|m| &m[1] == id)
+        .map(|m| base(&m[2]))
+        .peekable();
+    // Without an installed version to compare against, keep the advice.
+    installed.peek().is_some() && installed.all(|cur| !compare_versions(&target, &cur).is_gt())
+}
+
 fn also_update(text: &str, updates: &[(String, String)], skip: Option<&str>) -> String {
     let entries: Vec<String> = updates
         .iter()
         .filter(|(id, _)| Some(id.as_str()) != skip)
+        .filter(|(id, version)| !is_not_an_upgrade(text, id, version))
         .map(|(id, version)| format!("{} to {version}", resolver_update_name(text, id)))
         .collect();
     if entries.is_empty() {
@@ -1257,6 +1611,7 @@ fn also_update(text: &str, updates: &[(String, String)], skip: Option<&str>) -> 
 fn update_hint(text: &str) -> Option<String> {
     let updates: Vec<String> = resolver_updates(text)
         .into_iter()
+        .filter(|(id, version)| !is_not_an_upgrade(text, id, version))
         .map(|(id, version)| format!("update {id} to {version}"))
         .collect();
     (!updates.is_empty()).then(|| updates.join(", "))
@@ -1561,6 +1916,99 @@ pub fn exit_signals_summary(text: &str) -> Option<String> {
     Some(out)
 }
 
+const LOW_HEAP_MB: u32 = 512;
+const LOW_HEAP_MODS: u32 = 50;
+
+/// "module (bundled mod X)" from a found `native fault: module=...` line; a "no matching" line is not one.
+fn native_fault_summary(text: &str) -> Option<String> {
+    let rest = text
+        .lines()
+        .rev()
+        .find_map(|l| l.strip_prefix("[Arctic diagnostics] native fault: module="))?;
+    let mut parts = rest.split(';').map(str::trim);
+    let module = parts.next().filter(|m| !m.is_empty())?;
+    let owner = parts.find_map(|p| p.strip_prefix("bundled mod="));
+    Some(match owner {
+        Some(owner) => format!("{module} (bundled with the mod {owner})"),
+        None => module.to_owned(),
+    })
+}
+
+/// The last game log line that says what the game was doing, without the time and thread prefix.
+fn last_game_phase(text: &str) -> Option<String> {
+    text.lines().rev().find_map(|raw| {
+        let line = raw.trim();
+        let lower = line.to_ascii_lowercase();
+        if line.is_empty()
+            || raw.starts_with([' ', '\t'])
+            || line.starts_with("[Arctic diagnostics]")
+            || line.starts_with("at ")
+            || line.starts_with("Caused by")
+            || line.starts_with("...")
+            || lower.contains("/warn]")
+            || lower.contains("/error]")
+            || lower.contains("/debug]")
+            || lower.contains("/trace]")
+            || lower.contains("exit code")
+            || line.contains(":\\")
+            || line.contains("/home/")
+            || line.contains("/Users/")
+        {
+            return None;
+        }
+        // "[12:00:01] [main/INFO]: msg" or "[main/INFO] (Sodium) msg".
+        let message = line
+            .split_once("/INFO]")
+            .map(|(_, m)| m.trim_start_matches(':').trim())?;
+        if message.is_empty() {
+            return None;
+        }
+        Some(message.chars().take(120).collect())
+    })
+}
+
+/// The heap the game was given in MiB: the `-Xmx` flag, else the tracer's "max heap=512 MB",
+/// else the launch line's "heap=512_MB".
+fn configured_heap_mb(text: &str) -> Option<u32> {
+    if let Some(mb) = text
+        .lines()
+        .rev()
+        .find_map(java_summary_parts)
+        .and_then(|(_, flags)| {
+            flags
+                .split_whitespace()
+                .rev()
+                .find_map(|w| w.strip_prefix("-Xmx"))
+        })
+        .and_then(heap_size_mb)
+    {
+        return Some(mb);
+    }
+    let tracer = text
+        .lines()
+        .rev()
+        .find(|l| l.starts_with("[Arctic diagnostics] exit trace installed"))
+        .and_then(|l| l.split_once("max heap=").map(|(_, r)| r))
+        .and_then(|r| {
+            let (n, rest) = r.split_once(' ')?;
+            let unit = rest.split([';', ' ']).next()?;
+            heap_size_mb(&format!("{n}{}", unit.chars().next()?))
+        });
+    tracer.or_else(|| {
+        field(text, LAUNCH_LINE, "heap=").and_then(|h| heap_size_mb(&h.replace('_', "")))
+    })
+}
+
+/// The mod count from "Loading N mods:" (Fabric/Quilt) or "Loaded N mods" (Forge).
+fn loaded_mod_count(text: &str) -> Option<u32> {
+    static COUNT: OnceLock<Regex> = OnceLock::new();
+    COUNT
+        .get_or_init(|| Regex::new(r"\b(?:Loading|Loaded) (\d{1,9}) mods?\b").unwrap())
+        .captures_iter(text)
+        .last()
+        .and_then(|c| c[1].parse().ok())
+}
+
 /// Exit code 77 with no recorded exit caller and no shutdown hook: the JVM did not exit through
 /// `System.exit`, so no mod, mixin warning or Arctic code can be named from this log.
 pub fn unexplained_exit(text: &str, code: i32) -> Option<Diagnosis> {
@@ -1591,6 +2039,22 @@ pub fn unexplained_exit(text: &str, code: i32) -> Option<Diagnosis> {
     }
     if let Some(heap) = field(text, LAUNCH_LINE, "heap=") {
         detail.push_str(&format!(" Heap size: {heap}."));
+    }
+    if let Some(fault) = native_fault_summary(text) {
+        detail.push_str(&format!(" Windows reported a fault in {fault}."));
+    }
+    if let Some(phase) = last_game_phase(text) {
+        detail.push_str(&format!(
+            " The last game log line before it ended was \"{phase}\"."
+        ));
+    }
+    if let (Some(mb), Some(mods)) = (configured_heap_mb(text), loaded_mod_count(text))
+        && mb <= LOW_HEAP_MB
+        && mods >= LOW_HEAP_MODS
+    {
+        detail.push_str(&format!(
+            " The game has only {mb} MB of memory for {mods} mods, which is very little. Raise the memory in the instance settings."
+        ));
     }
     detail.push_str(" Share this crash report with Arctic support; it has the launch id and process id to match against.");
     Some(Diagnosis::new(
@@ -1851,6 +2315,15 @@ pub(crate) fn diagnose_with_java(
 const VANILLA_CRASH: &str = "[Arctic diagnostics] vanilla crash";
 const VANILLA_CRASH_TRACE: &str = "[Arctic diagnostics] vanilla crash trace ";
 const DISK_FULL_TITLE: &str = "Your disk is full";
+const DH_VULKAN_TITLE: &str = "Distant Horizons doesn't support the Vulkan renderer: switch Minecraft's graphics API to OpenGL or remove Distant Horizons";
+
+/// Distant Horizons' fatal line when Minecraft renders with Vulkan but Distant Horizons is set to OpenGL.
+fn distant_horizons_vulkan_conflict(text: &str) -> bool {
+    text.lines().any(|line| {
+        line.contains("The rendering definition [OpenGL]-[OPEN_GL] cannot be used")
+            && line.contains("API doesn't match what Minecraft is currently set to use: [VULKAN]")
+    })
+}
 pub(crate) const SAVE_FAILED_TITLE: &str =
     "Minecraft crashed while starting and couldn't save its crash report";
 
@@ -2196,6 +2669,43 @@ fn forge_language_provider_diagnosis(text: &str) -> Option<(Diagnosis, String)> 
     Some((
         Diagnosis::new(title, details.join(" "), involved),
         head_of(matched, 2048).to_owned(),
+    ))
+}
+
+pub(crate) const IRIS_NEEDS_SODIUM_TITLE: &str = "Iris needs Sodium, which is missing";
+
+/// Iris is loaded but Sodium is not (crash #1241): a class of `net.caffeinemc.mods.sodium` can't
+/// be found, either in a `NoClassDefFoundError`/`ClassNotFoundException` stack or in Iris's own
+/// "mixin target ... was not found ... from mod iris" lines. Warning lines about other mods
+/// don't count.
+pub(crate) fn iris_without_sodium_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    let text = tail_of(text, MAX_TEXT);
+    let missing_class = |line: &str| {
+        (line.contains("NoClassDefFoundError") || line.contains("ClassNotFoundException"))
+            && (line.contains("net/caffeinemc/mods/sodium/")
+                || line.contains("net.caffeinemc.mods.sodium."))
+    };
+    // The error line itself, not the "Error loading class" warnings (those name any mod's target).
+    let evidence = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !warning_log_line(line) && missing_class(line))?;
+    let iris_loaded = text.lines().any(|line| {
+        line.contains("from mod iris")
+            || line.contains("net.irisshaders.iris.")
+            || line.contains("$iris$")
+            || line.trim_start().starts_with("iris-")
+    });
+    if !iris_loaded {
+        return None;
+    }
+    Some((
+        Diagnosis::new(
+            IRIS_NEEDS_SODIUM_TITLE,
+            "Iris can't run without Sodium, and Sodium isn't in this instance (or is switched off). Add Sodium for your loader and Minecraft version, or remove Iris.",
+            vec!["iris".to_owned(), "sodium".to_owned()],
+        ),
+        head_of(evidence, 2048).to_owned(),
     ))
 }
 
@@ -3448,6 +3958,9 @@ fn diagnose_rules(
     if let Some(dependency) = forge_dependency_diagnosis(text) {
         return Some(dependency);
     }
+    if let Some(missing) = iris_without_sodium_diagnosis(text) {
+        return Some(missing);
+    }
     if let Some(damaged) = fabric_cache_diagnosis(tail_of(text, MAX_TEXT)) {
         return Some(damaged);
     }
@@ -3508,6 +4021,10 @@ fn diagnose_rules(
             ),
             head_of(matched.as_str(), 2048).to_owned(),
         ));
+    }
+
+    if let Some(namespace) = class_tweaker_namespace(text) {
+        return Some(namespace);
     }
 
     if let Some(wrong_game) = fabric_wrong_game(text) {
@@ -4786,6 +5303,245 @@ fn startup_hang_closed_diagnosis(text: &str, summary: &str) -> Option<(Diagnosis
     ))
 }
 
+pub(crate) const LOADING_HANG_TITLE: &str =
+    "The game stopped responding while loading mods and Windows closed it";
+
+/// The game's own output as plain messages, newest last. Reads the child-output section of a
+/// report (log4j XML events or plain lines) or, without one, the whole text. XML events become
+/// `[logger] message`; the XML scaffolding and the "lines omitted" cut marker are dropped.
+fn game_output_lines(text: &str) -> Vec<String> {
+    let section = text
+        .split_once("---- child stdout/stderr ----")
+        .map_or(text, |(_, rest)| {
+            rest.split("\n---- ").next().unwrap_or(rest)
+        });
+    let mut lines = Vec::new();
+    let mut logger = String::new();
+    let mut open: Option<String> = None;
+    for raw in section.lines() {
+        let line = raw
+            .strip_prefix("[stdout] ")
+            .or_else(|| raw.strip_prefix("[stderr] "))
+            .unwrap_or(raw)
+            .trim();
+        if let Some(message) = open.as_mut() {
+            if let Some((end, _)) = line.split_once("]]>") {
+                message.push(' ');
+                message.push_str(end);
+                lines.push(open.take().unwrap_or_default());
+            } else {
+                message.push(' ');
+                message.push_str(line);
+            }
+            continue;
+        }
+        if let Some((_, rest)) = line.split_once("<log4j:Event ") {
+            logger = rest
+                .split_once("logger=\"")
+                .and_then(|(_, r)| r.split_once('"'))
+                .map_or_else(String::new, |(name, _)| name.to_owned());
+            continue;
+        }
+        if let Some((_, rest)) = line.split_once("<![CDATA[") {
+            if let Some((message, _)) = rest.split_once("]]>") {
+                lines.push(format!("[{logger}] {message}"));
+            } else {
+                open = Some(format!("[{logger}] {rest}"));
+            }
+            continue;
+        }
+        if line.is_empty() || line.starts_with("<log4j:") || line.starts_with("</log4j:") {
+            continue;
+        }
+        if line.ends_with("lines omitted]") && line.starts_with('[') {
+            continue;
+        }
+        lines.push(line.to_owned());
+    }
+    lines
+}
+
+/// The mod behind the last class named in the lines near a blocking network timeout: a jar from
+/// the report's mod list when one of the class's package names matches it, else the class itself.
+fn timeout_mod(window: &[String], text: &str) -> Option<String> {
+    static CLASS: OnceLock<Regex> = OnceLock::new();
+    let class = CLASS
+        .get_or_init(|| Regex::new(r"\b((?:[a-z][a-z0-9_]*\.){2,}[A-Z][A-Za-z0-9_$]*)").unwrap());
+    let ignored = [
+        "java.",
+        "javax.",
+        "sun.",
+        "jdk.",
+        "com.sun.",
+        "net.minecraft.",
+        "net.minecraftforge.",
+        "net.neoforged.",
+        "net.fabricmc.",
+        "cpw.",
+        "org.apache.",
+        "org.lwjgl.",
+        "org.spongepowered.",
+        "io.netty.",
+        "com.google.",
+        "com.mojang.",
+        "org.objectweb.",
+        "org.slf4j.",
+        "com.sk89q.",
+        "scala.",
+        "kotlin.",
+    ];
+    let owner = window.iter().rev().find_map(|line| {
+        class
+            .captures_iter(line)
+            .map(|c| c[1].to_owned())
+            .filter(|name| !ignored.iter().any(|prefix| name.starts_with(prefix)))
+            .last()
+    })?;
+    let squash = |s: &str| {
+        s.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_ascii_lowercase()
+    };
+    let generic = [
+        "core",
+        "common",
+        "client",
+        "server",
+        "util",
+        "utils",
+        "api",
+        "mod",
+        "mods",
+        "main",
+        "network",
+        "net",
+        "connection",
+        "proxy",
+        "handler",
+        "online",
+        "http",
+    ];
+    // Vendor first, then the mod's own package: the first one a jar name contains wins.
+    let packages: Vec<String> = owner
+        .split('.')
+        .rev()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .map(squash)
+        .filter(|p| p.len() >= 4 && !generic.contains(&p.as_str()))
+        .collect();
+    let jars = instance_jars(text);
+    let jar = packages.iter().find_map(|package| {
+        jars.iter()
+            .find(|jar| squash(jar).contains(package.as_str()))
+    });
+    Some(match jar.copied() {
+        Some(jar) => {
+            let stem = jar.rsplit_once('.').map_or(jar, |(stem, _)| stem);
+            let end = Regex::new(r"[-_+ ]+(?:v|mc)?\d")
+                .unwrap()
+                .find(stem)
+                .map_or(stem.len(), |m| m.start());
+            stem[..end].to_owned()
+        }
+        None => owner,
+    })
+}
+
+/// Windows' 0xCFFFFFFF exit while a mod loader was still loading mods and no world was joined, for
+/// launches that have no watchdog (legacy LaunchWrapper runs without the agent, so there is no
+/// freeze dump). Judged from the last lines of the game's own output.
+fn loading_hang_closed_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    if !text.contains("0xCFFFFFFF")
+        || text.contains("---- Minecraft Crash Report ----")
+        || text.contains("hs_err_pid")
+        || text.contains("A fatal error has been detected by the Java Runtime Environment")
+        || text.lines().any(|line| {
+            line.contains("[Arctic diagnostics] native fault: ") && !line.contains("no matching")
+        })
+        || [
+            "Joining world",
+            "Starting integrated minecraft server",
+            "Preparing spawn area",
+            "logged in with entity id",
+            "Stopping!",
+            "Saving worlds",
+        ]
+        .iter()
+        .any(|joined| text.contains(joined))
+    {
+        return None;
+    }
+    let output = game_output_lines(text);
+    let window = &output[output.len().saturating_sub(40)..];
+    const LOADING: [&str; 13] = [
+        "net.minecraftforge.fml.",
+        "cpw.mods.fml.",
+        "net.neoforged.fml.",
+        "net.fabricmc.loader.",
+        "LoadController",
+        "[FML]",
+        "[FML/",
+        "(FabricLoader)",
+        "Loading mods",
+        "Loading tweaker",
+        "Forge Mod Loader",
+        "preinitializeMods",
+        "Constructing mods",
+    ];
+    // The last records must be loader work.
+    let loading = window
+        .iter()
+        .rev()
+        .take(25)
+        .any(|line| LOADING.iter().any(|needle| line.contains(needle)));
+    if !loading {
+        return None;
+    }
+    let timeout_at = window.iter().rposition(|line| {
+        [
+            "Connection timed out",
+            "Connect timed out",
+            "SocketTimeoutException",
+            "UnknownHostException",
+            "ConnectException",
+        ]
+        .iter()
+        .any(|needle| line.contains(needle))
+    });
+    let mut detail = String::from(
+        "Windows closed the game because it stopped responding while it was loading mods. ",
+    );
+    let mut matched = text
+        .lines()
+        .rev()
+        .find(|line| line.contains("0xCFFFFFFF"))
+        .unwrap_or("0xCFFFFFFF")
+        .to_owned();
+    if let Some(at) = timeout_at {
+        let who = timeout_mod(&window[at.saturating_sub(30)..=at], text)
+            .or_else(|| timeout_mod(window, text));
+        match who {
+            Some(name) => detail.push_str(&format!(
+                "The last thing it did was a network connection from {name} that timed out, which is the likely stall. Remove or update {name}, or turn off its online features, if it keeps happening. "
+            )),
+            None => detail.push_str(
+                "The last thing it did was a network connection that timed out, which is the likely stall. ",
+            ),
+        }
+        matched.push('\n');
+        matched.push_str(window[at].trim());
+    }
+    detail.push_str("Wait instead of closing the game while Windows says Not Responding, because large modpacks can take a long time to load. If it keeps happening, try fewer or lighter mods.");
+    Some((
+        Diagnosis::new(LOADING_HANG_TITLE, detail, Vec::new()),
+        matched,
+    ))
+}
+
 /// A heap at 90% or more of its maximum, or a freeze with heavy GC: the matched line.
 fn memory_pressure(text: &str) -> Option<&str> {
     let heap =
@@ -4810,8 +5566,11 @@ fn memory_pressure(text: &str) -> Option<&str> {
 
 fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis, String)> {
     let text = tail_of(full_text, MAX_TEXT);
-    if !freeze_evidence(text)
-        || text.contains("---- Minecraft Crash Report ----")
+    if !freeze_evidence(text) {
+        // No watchdog ran (legacy launches have no agent): judge from the game's last output.
+        return loading_hang_closed_diagnosis(text);
+    }
+    if text.contains("---- Minecraft Crash Report ----")
         || text.contains("---- crash report ----\n")
         || text.contains("A fatal error has been detected by the Java Runtime Environment")
     {
@@ -5013,7 +5772,14 @@ pub struct ReportRun<'a> {
     pub mods: Option<&'a str>,
     /// Recent mod file changes, one per line (see `mods::history::report_lines`).
     pub mod_updates: Option<&'a str>,
+    /// The freeze snapshot or hang dump written in the last seconds before a hang kill (exit code
+    /// 0xCFFFFFFF, or the shutdown hook did not run). Kept out of the log tail so it is never trimmed.
+    pub final_snapshot: Option<&'a str>,
 }
+
+/// Room for the final freeze/hang evidence, next to the 8 KB log tail.
+pub const FINAL_SNAPSHOT_BYTES: usize = 12 * 1024;
+const FINAL_SNAPSHOT_HEADER: &str = "---- final freeze or hang before exit ----";
 
 /// Lines of the game log's end that are sent.
 const REPORT_LOG_LINES: usize = 150;
@@ -5516,6 +6282,11 @@ impl Report {
                 priority.push('\n');
             }
         }
+        if let Some(snapshot) = run.final_snapshot.filter(|s| !s.trim().is_empty()) {
+            priority.push_str(&format!("\n{FINAL_SNAPSHOT_HEADER}\n"));
+            priority.push_str(&scrub(head_of_lines(snapshot, FINAL_SNAPSHOT_BYTES), &own));
+            priority.push('\n');
+        }
         let runtime_lines = java_runtime_lines(&all);
         if !runtime_lines.is_empty() {
             priority.push_str("\n---- Java runtime ----\n");
@@ -5664,6 +6435,14 @@ impl Report {
             } else {
                 title
             };
+        // Crash #1243: a startup failure with no crash report ends as only an exit code.
+        let title =
+            if title.is_empty() || title == "unknown" || title.starts_with("Game exited with code")
+            {
+                class_tweaker_namespace(&diagnosis_text).map_or(title, |(d, _)| d.title)
+            } else {
+                title
+            };
         let title = if title.is_empty()
             || title == "unknown"
             || title.starts_with("Game exited with code")
@@ -5678,6 +6457,7 @@ impl Report {
             .filter(|(d, _)| {
                 d.title == crate::crash_suspect::UNASSIGNED_ENTITY_TITLE
                     || d.title == crate::crash_suspect::THREADING_TITLE
+                    || d.title == IRIS_NEEDS_SODIUM_TITLE
                     || (d.title.ends_with(crate::crash_conflicts::CONFIG_CORRUPT)
                         && !title.ends_with(crate::crash_conflicts::CONFIG_CORRUPT))
             })
@@ -5732,6 +6512,12 @@ impl Report {
         } else {
             title
         };
+        // Only a generic headline gives way: a specific diagnosis or crash report keeps its own.
+        let dh_vulkan = distant_horizons_vulkan_conflict(&diagnosis_text)
+            && (title.is_empty()
+                || title == "unknown"
+                || title.starts_with("Game exited with code")
+                || title == "The game froze and was closed");
         Self {
             launcher: crate::APP_VERSION.to_owned(),
             game: game.to_owned(),
@@ -5743,6 +6529,8 @@ impl Report {
                     .is_some_and(|(d, _)| d.title == DISK_FULL_TITLE)
                 {
                     DISK_FULL_TITLE
+                } else if dh_vulkan {
+                    DH_VULKAN_TITLE
                 } else if let Some(unclear) = unclear_exit.as_ref().filter(|_| {
                     crash_report.is_none()
                         && !failed_save
@@ -5989,6 +6777,14 @@ fn inventory_section(name: &str, what: &str, mods: &str, readable: usize) -> Str
     format!("---- {name} ({what}) ----\n{mods}")
 }
 
+/// The agent's preloader asking Mixin for one of its own mixin classes is refused by design.
+fn is_expected_preloader_skip(block: &str) -> bool {
+    block.contains("role=preloader")
+        && block
+            .lines()
+            .any(|l| l.starts_with("error=") && l.contains("IllegalClassLoadError"))
+}
+
 /// Deduplicate stderr/log/sidecar copies, preserving input method signatures and all target mixins.
 fn mixin_failure_evidence(output: &str) -> String {
     let mut blocks = Vec::new();
@@ -6016,6 +6812,7 @@ fn mixin_failure_evidence(output: &str) -> String {
     let mut seen = std::collections::HashSet::new();
     blocks
         .into_iter()
+        .filter(|block| !is_expected_preloader_skip(block))
         .filter(|block| seen.insert(block.clone()))
         .collect()
 }
@@ -9986,6 +10783,97 @@ Caused by: java.lang.NullPointerException: Cannot invoke "net.minecraftforge.fml
         assert!(unexplained_exit(tail, 77).is_some());
     }
 
+    const SODIUM_77: &str = "[12:00:01] [main/INFO]: (FabricLoader/GameProvider) Loading 80 mods: sodium@0.6.0, fabric-api@0.100.0
+[Arctic diagnostics] launch id=1a-0 pid=4242 heap=512_MB; other game instance on this directory: none
+[Arctic diagnostics] exit trace installed; pid=4242 launch=1a-0; max heap=512 MB
+[12:00:05] [Render thread/INFO]: [MixinExtras|Service] Initializing MixinExtras via com.llamalad7.mixinextras.service.MixinExtrasServiceImpl(version=0.4.1).
+[12:00:05] [Render thread/INFO]: [Sodium-GraphicsAdapterProbe] Searching for graphics cards...
+[12:00:05] [Render thread/WARN]: [mixin/]: noisy warning
+\tat some.Class.method(Class.java:1)
+[Arctic diagnostics] native fault: module=igd10iumd64.dll; version=31.0.101; exception=0xc0000005; offset=0x1234; source=WER; bundled mod=sodium
+[Arctic diagnostics] process ended after 5800 ms; exit code 77 (0x0000004D); pid=4242 launch=1a-0; shutdown hook: did not run; window not opened
+";
+
+    #[test]
+    fn unclear_77_names_fault_module_last_phase_and_low_heap() {
+        let d = unexplained_exit(SODIUM_77, 77).unwrap();
+        assert!(d.detail.contains("igd10iumd64.dll"), "{}", d.detail);
+        assert!(
+            d.detail.contains("bundled with the mod sodium"),
+            "{}",
+            d.detail
+        );
+        assert!(
+            d.detail.contains("Searching for graphics cards"),
+            "{}",
+            d.detail
+        );
+        assert!(!d.detail.contains("noisy warning"), "{}", d.detail);
+        assert!(
+            d.detail.contains("only 512 MB of memory for 80 mods"),
+            "{}",
+            d.detail
+        );
+        assert!(!d.detail.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn low_heap_note_needs_small_heap_and_many_mods() {
+        let big = SODIUM_77
+            .replace("max heap=512 MB", "max heap=4096 MB")
+            .replace("heap=512_MB", "heap=4096_MB");
+        assert!(
+            !unexplained_exit(&big, 77)
+                .unwrap()
+                .detail
+                .contains("very little")
+        );
+        let few = SODIUM_77.replace("Loading 80 mods", "Loading 49 mods");
+        assert!(
+            !unexplained_exit(&few, 77)
+                .unwrap()
+                .detail
+                .contains("very little")
+        );
+        let gig = SODIUM_77
+            .replace("max heap=512 MB", "max heap=1 GB")
+            .replace("heap=512_MB", "heap=1024_MB");
+        assert!(
+            !unexplained_exit(&gig, 77)
+                .unwrap()
+                .detail
+                .contains("very little")
+        );
+        let forge = SODIUM_77.replace("Loading 80 mods", "Loaded 80 mods");
+        assert!(
+            unexplained_exit(&forge, 77)
+                .unwrap()
+                .detail
+                .contains("very little")
+        );
+        let huge = SODIUM_77.replace("Loading 80 mods", "Loading 99999999999999999999 mods");
+        assert!(
+            !unexplained_exit(&huge, 77)
+                .unwrap()
+                .detail
+                .contains("very little")
+        );
+    }
+
+    #[test]
+    fn missing_fault_line_adds_no_module() {
+        let none = SODIUM_77.replace(
+            "native fault: module=igd10iumd64.dll; version=31.0.101; exception=0xc0000005; offset=0x1234; source=WER; bundled mod=sodium",
+            "native fault: no matching Application Error 1000; cause unknown",
+        );
+        let d = unexplained_exit(&none, 77).unwrap();
+        assert!(
+            !d.detail.contains("Windows reported a fault"),
+            "{}",
+            d.detail
+        );
+    }
+
     #[test]
     fn exit_77_needs_the_missing_hook_and_caller_to_be_unclear() {
         let ran = NATIVE_77.replace(
@@ -10861,6 +11749,49 @@ Caused by: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.client.even
     More details:
     \t - Mod 'Sodium' (sodium) 0.8.14+mc1.21.11 is incompatible with any version of mod 'VulkanMod' (vulkanmod), yet a conflicting version is present: 0.6.8+1.21.11!";
 
+    // Crash #1239 (scrubbed): Arctic left VulkanMod out because of Sodium, Beryl needs it, and
+    // Fabric Language Kotlin needs a newer Fabric Loader than the instance has.
+    const LEFT_OUT_VULKAN: &str = "[   10.00s] [INFO] Launching test-instance (26.1.2) as brksfrb
+[  476.08s] [WARN] YL57xq9U: no version fits with it; leaving it out
+[  476.52s] [WARN] vulkanmod was left out: it can't run with sodium on Minecraft 26.1.2. These mods need vulkanmod and may not start: beryl.
+Loading Minecraft 26.1.2 with Fabric Loader 0.19.2
+Mod resolution failed
+Immediate reason: [HARD_DEP_NO_CANDIDATE beryl 0.2.1-alpha {depends vulkanmod @ [>=0.6.7]}, ROOT_FORCELOAD_SINGLE beryl 0.2.1-alpha]
+Reason: [HARD_DEP beryl 0.2.1-alpha {depends vulkanmod @ [>=0.6.7]}, HARD_DEP fabric-language-kotlin 1.14.4+kotlin.2.5.0 {depends fabricloader @ [>=0.19.5]}]
+Incompatible mods found!
+\t - Mod 'Beryl' (beryl) 0.2.1-alpha requires version 0.6.7 or later of vulkanmod, which is missing!
+\t - Mod 'Fabric Language Kotlin' (fabric-language-kotlin) 1.14.4+kotlin.2.5.0 requires version 0.19.5 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.19.2!";
+
+    #[test]
+    fn crash_1239_left_out_vulkanmod_is_not_advice_to_add_it_from_modrinth() {
+        let d = diagnose(LEFT_OUT_VULKAN).unwrap();
+        assert!(d.detail.contains(
+            "Beryl needs VulkanMod, which can't run alongside Sodium. Disable Beryl or remove Sodium."
+        ), "{}", d.detail);
+        assert!(!d.detail.contains("Modrinth"), "{}", d.detail);
+        assert!(!d.detail.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn crash_1239_names_the_fabric_loader_that_is_too_old() {
+        let d = diagnose(LEFT_OUT_VULKAN).unwrap();
+        assert!(d.detail.contains(
+            "Fabric Language Kotlin 1.14.4+kotlin.2.5.0 needs Fabric Loader 0.19.5 or newer, but this instance has 0.19.2."
+        ), "{}", d.detail);
+        assert_eq!(d.fix, Some(Fix::UpdateLoader));
+    }
+
+    #[test]
+    fn a_missing_dependency_arctic_did_not_leave_out_keeps_the_modrinth_advice() {
+        let log = "Incompatible mods found!\n\t - Mod 'Beryl' (beryl) 0.2.1-alpha requires version 0.6.7 or later of vulkanmod, which is missing!\n[WARN] iris was left out: it can't run with sodium on Minecraft 26.1.2.";
+        let d = diagnose(log).unwrap();
+        assert_eq!(
+            d.detail,
+            "Beryl needs vulkanmod, which isn't installed. Add it from Modrinth in the instance's Mods page."
+        );
+        assert_eq!(d.fix, None);
+    }
+
     #[test]
     fn sodium_and_vulkanmod_are_a_conflict_not_an_update() {
         let english = VULKAN_SODIUM_CONFLICT.split_once("[main/ERROR]").unwrap().1;
@@ -11005,6 +11936,44 @@ Caused by: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.client.even
     }
 
     #[test]
+    fn update_hint_skips_downgrades_but_keeps_upgrades() {
+        let fix = "  Fix: add [], remove [], replace [[fabric-language-kotlin 1.14.4+kotlin.2.5.0] -> add:fabric-language-kotlin 1.13.2+kotlin.2.1.20 ([[1.13.2+kotlin.2.1.20,inf)])]";
+        let too_old = format!(
+            "  - Mod 'Example' (example) 1.0 requires version 0.8.12 or later of mod 'Sodium' (sodium), but only the wrong version is present: 0.6.13!\n{fix}"
+        );
+        let together = format!(
+            "  - Mod 'Example' (example) 1.0 is incompatible with any version of mod 'Sodium' (sodium), but a matching version is present\n{fix}"
+        );
+        assert_eq!(update_hint(&too_old), None);
+        let d = diagnose(&too_old).unwrap();
+        assert_eq!(d.title, "Sodium is too old for Example");
+        assert!(!d.detail.contains("1.13.2"), "{}", d.detail);
+        assert!(!d.detail.contains("Fabric Loader suggests"), "{}", d.detail);
+        let d = diagnose(&together).unwrap();
+        assert_eq!(d.title, "Example and Sodium don't work together");
+        assert!(!d.detail.contains("1.13.2"), "{}", d.detail);
+        assert!(!d.detail.contains("Fabric Loader suggests"), "{}", d.detail);
+        // A genuine upgrade next to the downgrade is still shown, alone.
+        let upgrade = "[[sodium 0.6.13+mc1.21.1] -> add:sodium 0.8.12 ([[0.8.12,inf)])]";
+        let both = format!("{too_old}\n{upgrade}");
+        assert_eq!(
+            update_hint(&both).as_deref(),
+            Some("update sodium to 0.8.12")
+        );
+        let d = diagnose(&both).unwrap();
+        assert!(
+            d.detail
+                .contains("Fabric Loader suggests: update sodium to 0.8.12.")
+        );
+        assert!(!d.detail.contains("1.13.2"), "{}", d.detail);
+        let d = diagnose(&format!("{together}\n{upgrade}")).unwrap();
+        assert!(
+            d.detail
+                .contains("Fabric Loader suggests: update sodium to 0.8.12.")
+        );
+    }
+
+    #[test]
     fn resolver_hints_ignore_unbounded_placeholder_versions() {
         assert_eq!(update_hint(CONNECTOR_RESOLUTION), None);
         assert!(resolver_updates(CONNECTOR_RESOLUTION).is_empty());
@@ -11089,6 +12058,31 @@ Fix: add [], remove [], replace [[example 0.8.0] -> add:example 0.9.0 ([[0.9.0,�
             let (_, suffix) = d.detail.split_once(" Also update ").unwrap();
             assert_eq!(suffix, "Example Lib to 0.10.0.");
         }
+    }
+
+    #[test]
+    fn crash_1242_never_advises_a_downgrade() {
+        let log = "Loading Minecraft 1.21.10 with Fabric Loader 0.18.1
+ - Mod 'Fabric Language Kotlin' (fabric-language-kotlin) 1.14.4+kotlin.2.5.0 requires version 0.19.5 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.18.1!
+ - Mod 'Particle Core' (particle-core) 0.3.2 requires version 0.18.4 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.18.1!
+Fix: add [], remove [], replace [[fabric-language-kotlin 1.14.4+kotlin.2.5.0] -> add:fabric-language-kotlin 1.13.2+kotlin.2.1.20 ([[1.13.2+kotlin.2.1.20,∞)])]";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "Fabric Loader is too old for these mods");
+        assert!(!d.detail.contains("Also update"), "{}", d.detail);
+        assert!(!d.detail.contains("1.13.2"), "{}", d.detail);
+    }
+
+    #[test]
+    fn also_update_skips_downgrades_and_equal_versions_but_keeps_upgrades() {
+        let log = "Fix: add [], remove [], replace [[kotlin-lib 1.14.4+a] -> add:kotlin-lib 1.13.2 ([[1.13.2,∞)])]
+Fix: add [], remove [], replace [[same-lib 2.0.0+x] -> add:same-lib 2.0.0+y ([[2.0.0,∞)])]
+Fix: add [], remove [], replace [[new-lib 1.0.0] -> add:new-lib 1.2.0 ([[1.2.0,∞)])]";
+        let updates = resolver_updates(log);
+        assert_eq!(updates.len(), 3);
+        assert_eq!(
+            also_update(log, &updates, None),
+            " Also update new-lib to 1.2.0."
+        );
     }
 
     #[test]
@@ -12328,6 +13322,104 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         assert_eq!(diagnose(&same).unwrap().title, "iris failed to load");
     }
 
+    const CLASS_TWEAKER_LOG: &str = "[10:00:00] [main/INFO] (FabricLoader) Loading Minecraft 26.1 with Fabric Loader 0.18.1
+[10:00:00] [main/INFO] (FabricLoader) Loading 6 mods:
+\t- arctic 0.7.11
+\t- fabric-api 0.145.0+26.1
+\t- iris 1.10.7+mc1.21.11
+\t- minecraft 26.1
+\t- sodium 0.8.6+mc1.21.11
+\t   |-- fabric-lifecycle-events-v1 2.6.15
+\t   |    \\-- fabric-api-base 0.4.64
+\t   \\-- fabric-rendering-fluids-v1 3.1.0
+\t- zzz-lib 1.0.0
+[10:00:02] [main/ERROR] (FabricLoader) Uncaught exception in thread \"main\"
+java.lang.RuntimeException: Failed to read classTweaker file from mod fabric-lifecycle-events-v1
+\tat net.fabricmc.loader.impl.FabricLoaderImpl.setup(FabricLoaderImpl.java:200)
+Caused by: net.fabricmc.loader.impl.lib.classtweaker.api.ClassTweakerFormatException: line 1: Namespace (intermediary) does not match current runtime namespace (official)
+";
+
+    /// Crash #1243: Sodium and Iris for 1.21.11 in a 26.1 instance; the class tweaker belongs to a
+    /// module nested in Sodium.
+    #[test]
+    fn a_class_tweaker_namespace_mismatch_names_the_top_level_mods() {
+        let d = diagnose(CLASS_TWEAKER_LOG).unwrap();
+        assert_eq!(
+            d.title,
+            "Sodium 0.8.6 and Iris 1.10.7 are built for 1.21.11, not 26.1"
+        );
+        assert!(d.detail.contains("Get the 26.1 versions"), "{}", d.detail);
+        assert_eq!(d.mods, vec!["sodium".to_owned(), "iris".to_owned()]);
+        assert!(!d.title.contains('\u{2014}') && !d.detail.contains('\u{2014}'));
+        // The failure was the only output of the run: the report title is not an exit code.
+        let log = format!("{CLASS_TWEAKER_LOG}Game exited with code 1");
+        let report = Report::build("26.1", "fabric", "unknown", &[&log], &[], None, None);
+        assert!(
+            report.title.contains("built for 1.21.11, not 26.1"),
+            "{}",
+            report.title
+        );
+        // A mod that is its own top-level entry maps to itself.
+        let top =
+            CLASS_TWEAKER_LOG.replace("from mod fabric-lifecycle-events-v1", "from mod sodium");
+        assert!(
+            diagnose(&top)
+                .unwrap()
+                .title
+                .starts_with("Sodium 0.8.6 and Iris")
+        );
+        // A module printed with "|--" or nested deeper still maps to sodium.
+        for id in ["fabric-rendering-fluids-v1", "fabric-api-base"] {
+            let nested = CLASS_TWEAKER_LOG.replace(
+                "from mod fabric-lifecycle-events-v1",
+                &format!("from mod {id}"),
+            );
+            assert_eq!(
+                diagnose(&nested).unwrap().mods,
+                vec!["sodium".to_owned(), "iris".to_owned()]
+            );
+        }
+        // The same module under two parents maps to the one built for another version.
+        let shared = CLASS_TWEAKER_LOG.replace(
+            "\t- zzz-lib 1.0.0\n",
+            "\t- zzz-lib 1.0.0\n\t   |-- fabric-lifecycle-events-v1 2.6.15\n",
+        );
+        assert_eq!(
+            diagnose(&shared).unwrap().title,
+            "Sodium 0.8.6 and Iris 1.10.7 are built for 1.21.11, not 26.1"
+        );
+        // The reverse direction reads the same.
+        let reverse = CLASS_TWEAKER_LOG.replace(
+            "Namespace (intermediary) does not match current runtime namespace (official)",
+            "Namespace (official) does not match current runtime namespace (intermediary)",
+        );
+        assert!(
+            diagnose(&reverse)
+                .unwrap()
+                .title
+                .contains("built for 1.21.11")
+        );
+    }
+
+    #[test]
+    fn a_class_tweaker_namespace_mismatch_without_a_minecraft_suffix_names_the_mod() {
+        let log = CLASS_TWEAKER_LOG
+            .replace("sodium 0.8.6+mc1.21.11", "sodium 0.8.6")
+            .replace("iris 1.10.7+mc1.21.11", "iris 1.10.7+build.4");
+        let d = diagnose(&log).unwrap();
+        assert_eq!(
+            d.title,
+            "Sodium 0.8.6 ships code for another Minecraft version"
+        );
+        assert!(
+            d.detail.contains("update") || d.detail.contains("updated"),
+            "{}",
+            d.detail
+        );
+        assert!(!d.detail.contains("Iris"), "{}", d.detail);
+        assert!(!d.title.contains('\u{2014}') && !d.detail.contains('\u{2014}'));
+    }
+
     #[test]
     fn huge_logs_are_cut_on_a_character_boundary() {
         let mut log = "é".repeat(MAX_TEXT);
@@ -13081,6 +14173,92 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         assert!(report.log.contains("class=example.Item; role=main"));
         assert!(report.log.contains("tick()V"));
         assert!(!report.log.contains("user@example.com"));
+    }
+
+    fn illegal_preloader_block(class: &str) -> String {
+        format!(
+            "[Arctic mixin] failure begin\n[Arctic mixin] class={class}; thread=arctic-preload-1; role=preloader\n\
+             [Arctic mixin] error=org.spongepowered.asm.mixin.transformer.throwables.IllegalClassLoadError: Illegal classload request for {class}. Mixin is defined in mixins.iris.json and cannot be referenced directly\n\
+             [Arctic mixin] failure end"
+        )
+    }
+
+    #[test]
+    fn preloader_illegal_class_load_is_not_mixin_failure_evidence() {
+        let skip = illegal_preloader_block("net.irisshaders.iris.mixin.DimensionTypeAccessor");
+        let real = "[Arctic mixin] failure begin\n[Arctic mixin] class=example.Item; thread=arctic-preload-0; role=preloader\n\
+             [Arctic mixin] error=java.lang.Error: Critical injection failure\n[Arctic mixin] failure end";
+        let main_illegal =
+            illegal_preloader_block("example.Other").replace("role=preloader", "role=main");
+        let evidence = mixin_failure_evidence(&format!("{skip}\n{real}\n{main_illegal}"));
+        assert!(!evidence.contains("DimensionTypeAccessor"));
+        assert!(evidence.contains("Critical injection failure"));
+        // Only the preloader's expected refusal is dropped; the same error on the main thread stays.
+        assert!(evidence.contains("class=example.Other; thread=arctic-preload-1; role=main"));
+    }
+
+    const DH_VULKAN_LINE: &str = "[16:57:25] [DH-PostClientInit Thread/FATAL]: The rendering definition [OpenGL]-[OPEN_GL] cannot be used since it's API doesn't match what Minecraft is currently set to use: [VULKAN]. Please either change Minecraft's rendering API or Distant Horizons'.";
+
+    #[test]
+    fn distant_horizons_on_vulkan_gets_its_own_headline() {
+        let lines = [
+            "[16:57:25] [Render thread/INFO]: Running Delayed setup...",
+            "[16:57:25] [DH-PostClientInit Thread/INFO]: Setting DH Rendering Engine to: [OPEN_GL]...",
+            DH_VULKAN_LINE,
+        ];
+        let expected = "Distant Horizons doesn't support the Vulkan renderer: switch Minecraft's graphics API to OpenGL or remove Distant Horizons";
+        let report = Report::build(
+            "26.2",
+            "fabric",
+            "unknown",
+            &lines,
+            &[],
+            None,
+            Some("exit code -805306369 (0xCFFFFFFF)"),
+        );
+        assert_eq!(report.title, expected);
+        assert!(!report.title.contains('\u{2014}'));
+        // Not overridden by the generic freeze headline.
+        let frozen = [
+            "[Arctic diagnostics] hang begin",
+            "Render thread sleeping",
+            "[Arctic diagnostics] hang end",
+            DH_VULKAN_LINE,
+        ];
+        let report = Report::build(
+            "26.2",
+            "fabric",
+            "unknown",
+            &frozen,
+            &[],
+            None,
+            Some("java summary"),
+        );
+        assert_eq!(report.title, expected);
+    }
+
+    #[test]
+    fn distant_horizons_headline_needs_the_vulkan_line() {
+        let opengl = DH_VULKAN_LINE.replace("[VULKAN]", "[OPEN_GL]");
+        let frozen = [
+            "[Arctic diagnostics] hang begin",
+            "Render thread sleeping",
+            "[Arctic diagnostics] hang end",
+            opengl.as_str(),
+        ];
+        let report = Report::build(
+            "26.2",
+            "fabric",
+            "unknown",
+            &frozen,
+            &[],
+            None,
+            Some("java summary"),
+        );
+        assert_eq!(report.title, "The game froze and was closed");
+        assert!(!distant_horizons_vulkan_conflict(
+            "Using Vulkan with Sodium"
+        ));
     }
 
     #[test]
@@ -13845,6 +15023,78 @@ mod jvm_fatal_tests {
         assert!(first_exceptions(log).contains("VK_ERROR_INCOMPATIBLE_DRIVER"));
     }
 
+    const LEGACY_FORGE_HANG_1245: &str =
+        include_str!("../tests/fixtures/crash-1245-legacy-forge-hang.log");
+
+    #[test]
+    fn legacy_forge_loading_hang_names_the_network_timeout_1245() {
+        let (d, matched) = diagnose_match(LEGACY_FORGE_HANG_1245, None).unwrap();
+        assert_eq!(d.title, LOADING_HANG_TITLE);
+        assert_eq!(
+            d.title,
+            "The game stopped responding while loading mods and Windows closed it"
+        );
+        assert!(d.detail.contains("Wait instead of closing"), "{}", d.detail);
+        assert!(d.detail.contains("Not Responding"), "{}", d.detail);
+        assert!(d.detail.contains("fewer or lighter mods"), "{}", d.detail);
+        assert!(d.detail.contains("MoBends"), "{}", d.detail);
+        assert!(d.detail.contains("network connection"), "{}", d.detail);
+        assert!(d.detail.contains("timed out"), "{}", d.detail);
+        assert!(!d.detail.contains('\u{2014}'));
+        assert!(matched.contains("Connection timed out"), "{matched}");
+        let lines: Vec<&str> = LEGACY_FORGE_HANG_1245.lines().collect();
+        let report = Report::build(
+            "1.12.2",
+            "Forge",
+            "Game exited with code -805306369 (0xCFFFFFFF)",
+            &lines,
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(report.title, LOADING_HANG_TITLE);
+    }
+
+    #[test]
+    fn plain_latest_log_loading_hang_is_detected_1245() {
+        let log = "[14:43:00] [main/INFO] [FML]: Forge Mod Loader version 14.23.5.2859 for Minecraft 1.12.2 loading\n\
+[14:43:20] [Client thread/INFO] [FML]: Loading mods\n\
+[14:43:46] [Client thread/INFO] [STDERR]: [com.example.netmod.Updater:check:56]: java.net.SocketTimeoutException: connect timed out\n\
+(exit code -805306369 (0xCFFFFFFF))\n";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, LOADING_HANG_TITLE);
+        assert!(
+            d.detail.contains("com.example.netmod.Updater"),
+            "{}",
+            d.detail
+        );
+        // Without a timeout the headline and wait advice stay, with no network claim.
+        let quiet = log.replace("SocketTimeoutException: connect timed out", "done");
+        let d = diagnose(&quiet).unwrap();
+        assert_eq!(d.title, LOADING_HANG_TITLE);
+        assert!(!d.detail.contains("network"), "{}", d.detail);
+        assert!(d.detail.contains("Wait instead"), "{}", d.detail);
+    }
+
+    #[test]
+    fn loading_hang_needs_loading_lines_and_no_world_1245() {
+        let in_world = LEGACY_FORGE_HANG_1245.replace(
+            "SEVERE: Connection timed out: connect",
+            "SEVERE: Connection timed out: connect\n[stdout] Joining world",
+        );
+        assert_ne!(
+            diagnose(&in_world).map(|d| d.title),
+            Some(LOADING_HANG_TITLE.to_owned())
+        );
+        let menu = "[14:43:00] [Render thread/INFO] (Minecraft) Setting user: brksfrb\n[14:50:00] [Render thread/INFO] (Minecraft) Reloading ResourceManager\n(exit code -805306369 (0xCFFFFFFF))\n";
+        assert_eq!(diagnose(menu).map(|d| d.title), None);
+        let no_exit = LEGACY_FORGE_HANG_1245.replace("0xCFFFFFFF", "0x00000001");
+        assert_ne!(
+            diagnose(&no_exit).map(|d| d.title),
+            Some(LOADING_HANG_TITLE.to_owned())
+        );
+    }
+
     #[test]
     fn startup_hang_without_low_memory_or_file_frame_keeps_a_plain_hint_1219() {
         let roomy = VULKAN_FALLBACK_1219
@@ -13877,5 +15127,45 @@ mod jvm_fatal_tests {
     fn modmenu_badoptimizations_error_is_never_the_first_error_1219() {
         let log = "[20:42:40] [Render thread/ERROR] (FabricLoader/ModMenu) badoptimizations provides a broken implementation of ModMenuApi\njava.lang.NoClassDefFoundError: net/minecraft/class_437\n\tat knot//example.Foo.bar(Foo.java:1)\n";
         assert_eq!(first_java_error(log, None), None);
+    }
+
+    const REPORT_1241: &str = include_str!("../tests/fixtures/crash-1241-iris-without-sodium.log");
+
+    #[test]
+    fn report_1241_says_iris_needs_sodium() {
+        for text in [REPORT_1241.to_owned(), REPORT_1241.replace('\n', "\r\n")] {
+            let d = diagnose(&text).unwrap();
+            assert_eq!(d.title, IRIS_NEEDS_SODIUM_TITLE);
+            assert_eq!(d.mods, ["iris", "sodium"]);
+            assert!(d.detail.contains("Add Sodium"), "{}", d.detail);
+            assert!(d.detail.contains("remove Iris"), "{}", d.detail);
+            assert!(!d.title.contains('\u{2014}') && !d.detail.contains('\u{2014}'));
+        }
+        let lines: Vec<&str> = REPORT_1241.lines().collect();
+        let upload = Report::build(
+            "1.21.1",
+            "NeoForge",
+            "Iris crashed the game",
+            &lines,
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(upload.title, IRIS_NEEDS_SODIUM_TITLE);
+    }
+
+    #[test]
+    fn iris_needs_sodium_needs_both_a_missing_sodium_class_and_iris() {
+        let error = "Caused by: java.lang.NoClassDefFoundError: net/caffeinemc/mods/sodium/api/vertex/serializer/VertexSerializer\n";
+        // Sodium's class missing, but Iris isn't there: some other mod's problem.
+        assert_eq!(iris_without_sodium_diagnosis(error), None);
+        // Only the warnings of Iris's own mixins: the game may well have started.
+        let warnings = "[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/SodiumWorldRenderer (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer)\n[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer was not found mixins.iris.compat.sodium.json:MixinSodiumWorldRenderer from mod iris\n";
+        assert_eq!(iris_without_sodium_diagnosis(warnings), None);
+        let both = format!("{warnings}{error}");
+        assert_eq!(
+            iris_without_sodium_diagnosis(&both).unwrap().0.title,
+            IRIS_NEEDS_SODIUM_TITLE
+        );
     }
 }

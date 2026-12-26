@@ -14,9 +14,9 @@ pub(crate) fn is_native(code: i32) -> bool {
 }
 
 /// Whether to look up Windows' crash record for this exit. Native exit statuses always qualify.
-/// Any other failure status (such as -1, which the fail-fast and TerminateProcess paths leave)
-/// qualifies only when the tracer saw the JVM skip its shutdown hook, so ordinary Java exits
-/// never pay for the lookup.
+/// Any other nonzero status (such as -1 from fail-fast, or a small code like 77 that nothing
+/// called `System.exit` for) qualifies only when the tracer saw the JVM skip its shutdown hook,
+/// so ordinary Java exits never pay for the lookup.
 #[cfg(any(windows, test))]
 pub(crate) fn should_collect(
     code: i32,
@@ -27,9 +27,7 @@ pub(crate) fn should_collect(
     if killed || crash_files || code == 0 {
         return false;
     }
-    is_native(code)
-        || (hook == crate::crash::ShutdownHook::DidNotRun
-            && (code == -1 || code as u32 >= 0x8000_0000))
+    is_native(code) || hook == crate::crash::ShutdownHook::DidNotRun
 }
 
 #[cfg(any(windows, test))]
@@ -573,7 +571,13 @@ mod tests {
         // Ordinary exits, an existing crash report/hs_err, kills and unknown hooks: skip.
         assert!(!should_collect(-1, Ran, false, false));
         assert!(!should_collect(-1, NotInstalled, false, false));
-        assert!(!should_collect(1, DidNotRun, false, false));
+        assert!(should_collect(1, DidNotRun, false, false));
+        assert!(should_collect(77, DidNotRun, false, false));
+        assert!(!should_collect(77, Ran, false, false));
+        assert!(!should_collect(77, NotInstalled, false, false));
+        assert!(!should_collect(77, DidNotRun, true, false));
+        assert!(!should_collect(77, DidNotRun, false, true));
+        assert!(!should_collect(1, Ran, false, false));
         assert!(!should_collect(0, DidNotRun, false, false));
         assert!(!should_collect(-1, DidNotRun, true, false));
         assert!(!should_collect(-1, DidNotRun, false, true));
