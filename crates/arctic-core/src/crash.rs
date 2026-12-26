@@ -1697,6 +1697,99 @@ pub fn exit_signals_summary(text: &str) -> Option<String> {
     Some(out)
 }
 
+const LOW_HEAP_MB: u32 = 512;
+const LOW_HEAP_MODS: u32 = 50;
+
+/// "module (bundled mod X)" from a found `native fault: module=...` line; a "no matching" line is not one.
+fn native_fault_summary(text: &str) -> Option<String> {
+    let rest = text
+        .lines()
+        .rev()
+        .find_map(|l| l.strip_prefix("[Arctic diagnostics] native fault: module="))?;
+    let mut parts = rest.split(';').map(str::trim);
+    let module = parts.next().filter(|m| !m.is_empty())?;
+    let owner = parts.find_map(|p| p.strip_prefix("bundled mod="));
+    Some(match owner {
+        Some(owner) => format!("{module} (bundled with the mod {owner})"),
+        None => module.to_owned(),
+    })
+}
+
+/// The last game log line that says what the game was doing, without the time and thread prefix.
+fn last_game_phase(text: &str) -> Option<String> {
+    text.lines().rev().find_map(|raw| {
+        let line = raw.trim();
+        let lower = line.to_ascii_lowercase();
+        if line.is_empty()
+            || raw.starts_with([' ', '\t'])
+            || line.starts_with("[Arctic diagnostics]")
+            || line.starts_with("at ")
+            || line.starts_with("Caused by")
+            || line.starts_with("...")
+            || lower.contains("/warn]")
+            || lower.contains("/error]")
+            || lower.contains("/debug]")
+            || lower.contains("/trace]")
+            || lower.contains("exit code")
+            || line.contains(":\\")
+            || line.contains("/home/")
+            || line.contains("/Users/")
+        {
+            return None;
+        }
+        // "[12:00:01] [main/INFO]: msg" or "[main/INFO] (Sodium) msg".
+        let message = line
+            .split_once("/INFO]")
+            .map(|(_, m)| m.trim_start_matches(':').trim())?;
+        if message.is_empty() {
+            return None;
+        }
+        Some(message.chars().take(120).collect())
+    })
+}
+
+/// The heap the game was given in MiB: the `-Xmx` flag, else the tracer's "max heap=512 MB",
+/// else the launch line's "heap=512_MB".
+fn configured_heap_mb(text: &str) -> Option<u32> {
+    if let Some(mb) = text
+        .lines()
+        .rev()
+        .find_map(java_summary_parts)
+        .and_then(|(_, flags)| {
+            flags
+                .split_whitespace()
+                .rev()
+                .find_map(|w| w.strip_prefix("-Xmx"))
+        })
+        .and_then(heap_size_mb)
+    {
+        return Some(mb);
+    }
+    let tracer = text
+        .lines()
+        .rev()
+        .find(|l| l.starts_with("[Arctic diagnostics] exit trace installed"))
+        .and_then(|l| l.split_once("max heap=").map(|(_, r)| r))
+        .and_then(|r| {
+            let (n, rest) = r.split_once(' ')?;
+            let unit = rest.split([';', ' ']).next()?;
+            heap_size_mb(&format!("{n}{}", unit.chars().next()?))
+        });
+    tracer.or_else(|| {
+        field(text, LAUNCH_LINE, "heap=").and_then(|h| heap_size_mb(&h.replace('_', "")))
+    })
+}
+
+/// The mod count from "Loading N mods:" (Fabric/Quilt) or "Loaded N mods" (Forge).
+fn loaded_mod_count(text: &str) -> Option<u32> {
+    static COUNT: OnceLock<Regex> = OnceLock::new();
+    COUNT
+        .get_or_init(|| Regex::new(r"\b(?:Loading|Loaded) (\d{1,9}) mods?\b").unwrap())
+        .captures_iter(text)
+        .last()
+        .and_then(|c| c[1].parse().ok())
+}
+
 /// Exit code 77 with no recorded exit caller and no shutdown hook: the JVM did not exit through
 /// `System.exit`, so no mod, mixin warning or Arctic code can be named from this log.
 pub fn unexplained_exit(text: &str, code: i32) -> Option<Diagnosis> {
@@ -1727,6 +1820,22 @@ pub fn unexplained_exit(text: &str, code: i32) -> Option<Diagnosis> {
     }
     if let Some(heap) = field(text, LAUNCH_LINE, "heap=") {
         detail.push_str(&format!(" Heap size: {heap}."));
+    }
+    if let Some(fault) = native_fault_summary(text) {
+        detail.push_str(&format!(" Windows reported a fault in {fault}."));
+    }
+    if let Some(phase) = last_game_phase(text) {
+        detail.push_str(&format!(
+            " The last game log line before it ended was \"{phase}\"."
+        ));
+    }
+    if let (Some(mb), Some(mods)) = (configured_heap_mb(text), loaded_mod_count(text))
+        && mb <= LOW_HEAP_MB
+        && mods >= LOW_HEAP_MODS
+    {
+        detail.push_str(&format!(
+            " The game has only {mb} MB of memory for {mods} mods, which is very little. Raise the memory in the instance settings."
+        ));
     }
     detail.push_str(" Share this crash report with Arctic support; it has the launch id and process id to match against.");
     Some(Diagnosis::new(
@@ -10441,6 +10550,97 @@ Caused by: java.lang.NullPointerException: Cannot invoke "net.minecraftforge.fml
         let tail = "[Arctic diagnostics] process ended after 8100 ms; exit code 77 (0x0000004D); pid=1 launch=a; shutdown hook: did not run (x); window not opened";
         assert_eq!(ShutdownHook::from_log(tail), ShutdownHook::DidNotRun);
         assert!(unexplained_exit(tail, 77).is_some());
+    }
+
+    const SODIUM_77: &str = "[12:00:01] [main/INFO]: (FabricLoader/GameProvider) Loading 80 mods: sodium@0.6.0, fabric-api@0.100.0
+[Arctic diagnostics] launch id=1a-0 pid=4242 heap=512_MB; other game instance on this directory: none
+[Arctic diagnostics] exit trace installed; pid=4242 launch=1a-0; max heap=512 MB
+[12:00:05] [Render thread/INFO]: [MixinExtras|Service] Initializing MixinExtras via com.llamalad7.mixinextras.service.MixinExtrasServiceImpl(version=0.4.1).
+[12:00:05] [Render thread/INFO]: [Sodium-GraphicsAdapterProbe] Searching for graphics cards...
+[12:00:05] [Render thread/WARN]: [mixin/]: noisy warning
+\tat some.Class.method(Class.java:1)
+[Arctic diagnostics] native fault: module=igd10iumd64.dll; version=31.0.101; exception=0xc0000005; offset=0x1234; source=WER; bundled mod=sodium
+[Arctic diagnostics] process ended after 5800 ms; exit code 77 (0x0000004D); pid=4242 launch=1a-0; shutdown hook: did not run; window not opened
+";
+
+    #[test]
+    fn unclear_77_names_fault_module_last_phase_and_low_heap() {
+        let d = unexplained_exit(SODIUM_77, 77).unwrap();
+        assert!(d.detail.contains("igd10iumd64.dll"), "{}", d.detail);
+        assert!(
+            d.detail.contains("bundled with the mod sodium"),
+            "{}",
+            d.detail
+        );
+        assert!(
+            d.detail.contains("Searching for graphics cards"),
+            "{}",
+            d.detail
+        );
+        assert!(!d.detail.contains("noisy warning"), "{}", d.detail);
+        assert!(
+            d.detail.contains("only 512 MB of memory for 80 mods"),
+            "{}",
+            d.detail
+        );
+        assert!(!d.detail.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn low_heap_note_needs_small_heap_and_many_mods() {
+        let big = SODIUM_77
+            .replace("max heap=512 MB", "max heap=4096 MB")
+            .replace("heap=512_MB", "heap=4096_MB");
+        assert!(
+            !unexplained_exit(&big, 77)
+                .unwrap()
+                .detail
+                .contains("very little")
+        );
+        let few = SODIUM_77.replace("Loading 80 mods", "Loading 49 mods");
+        assert!(
+            !unexplained_exit(&few, 77)
+                .unwrap()
+                .detail
+                .contains("very little")
+        );
+        let gig = SODIUM_77
+            .replace("max heap=512 MB", "max heap=1 GB")
+            .replace("heap=512_MB", "heap=1024_MB");
+        assert!(
+            !unexplained_exit(&gig, 77)
+                .unwrap()
+                .detail
+                .contains("very little")
+        );
+        let forge = SODIUM_77.replace("Loading 80 mods", "Loaded 80 mods");
+        assert!(
+            unexplained_exit(&forge, 77)
+                .unwrap()
+                .detail
+                .contains("very little")
+        );
+        let huge = SODIUM_77.replace("Loading 80 mods", "Loading 99999999999999999999 mods");
+        assert!(
+            !unexplained_exit(&huge, 77)
+                .unwrap()
+                .detail
+                .contains("very little")
+        );
+    }
+
+    #[test]
+    fn missing_fault_line_adds_no_module() {
+        let none = SODIUM_77.replace(
+            "native fault: module=igd10iumd64.dll; version=31.0.101; exception=0xc0000005; offset=0x1234; source=WER; bundled mod=sodium",
+            "native fault: no matching Application Error 1000; cause unknown",
+        );
+        let d = unexplained_exit(&none, 77).unwrap();
+        assert!(
+            !d.detail.contains("Windows reported a fault"),
+            "{}",
+            d.detail
+        );
     }
 
     #[test]
