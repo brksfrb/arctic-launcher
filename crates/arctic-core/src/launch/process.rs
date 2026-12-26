@@ -180,6 +180,65 @@ pub fn spawn(
     Ok(handle)
 }
 
+/// Start a non-Java client while keeping the same process and log lifecycle as Minecraft.
+pub fn spawn_external(
+    exe: &Path,
+    args: &[String],
+    game_dir: &Path,
+    log_file: &Path,
+    stdin: &[u8],
+    secrets: &[String],
+    on_event: impl Fn(GameEvent) + Send + Sync + 'static,
+) -> Result<GameHandle> {
+    std::fs::create_dir_all(game_dir).at(game_dir)?;
+    rotate_game_log(log_file);
+    let log = Arc::new(Mutex::new(File::create(log_file).at(log_file)?));
+    let mut child = Command::new(exe)
+        .args(args)
+        .current_dir(game_cwd(game_dir))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| crate::Error::io(exe, e))?;
+    if let Some(mut input) = child.stdin.take() {
+        if let Err(error) = input.write_all(stdin) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(crate::Error::io(exe, error));
+        }
+    }
+    let on_event = Arc::new(on_event);
+    let window_seen = Arc::new(AtomicBool::new(false));
+    let ready_seen = Arc::new(AtomicBool::new(false));
+    priority::settle_when_ready(child.id(), ready_seen.clone(), window_seen.clone());
+    for stream in [child.stdout.take(), child.stderr.take()].into_iter().flatten() {
+        let (log, seen, ready, on_event, secrets) = (
+            log.clone(), window_seen.clone(), ready_seen.clone(), on_event.clone(), secrets.to_vec(),
+        );
+        std::thread::spawn(move || {
+            tee_output(
+                Box::new(stream),
+                &log,
+                Seen { window: &seen, ready: &ready },
+                &secrets,
+                &*on_event,
+            )
+        });
+    }
+    let kill = Arc::new(AtomicBool::new(false));
+    let handle = GameHandle { pid: child.id(), kill: kill.clone() };
+    std::thread::spawn(move || loop {
+        if kill.swap(false, Ordering::Relaxed) { let _ = child.kill(); }
+        match child.try_wait() {
+            Ok(Some(status)) => { on_event(GameEvent::Exited { code: exit_code(&status) }); break; }
+            Ok(None) => std::thread::sleep(WATCH_INTERVAL),
+            Err(e) => { log::error!("lost track of external game process: {e}"); on_event(GameEvent::Exited { code: None }); break; }
+        }
+    });
+    Ok(handle)
+}
+
 /// The game's exit code; a game the system stopped with a signal (Linux, macOS) counts as 128 plus the
 /// signal, like a shell reports it: 137 is the system killing it for running out of memory.
 fn exit_code(status: &std::process::ExitStatus) -> Option<i32> {

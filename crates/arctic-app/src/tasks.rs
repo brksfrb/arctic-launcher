@@ -2,7 +2,7 @@
 //! back through `Event`s, so the UI thread never blocks on the network or
 //! the game process.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
@@ -22,6 +22,25 @@ use arctic_core::update::{self, UpdateChannel, UpdateInfo};
 use arctic_core::versions::{VersionEntry, VersionManifest};
 use arctic_core::{ProgressInfo, Result};
 use eframe::egui;
+
+/// The paired Horizon tools installed by Horizon Launcher. They are deliberately discovered as a
+/// pair because the client and preparer must share the same pinned game/resource format.
+pub(crate) fn horizon_tools() -> Option<(PathBuf, PathBuf)> {
+    static TOOLS: std::sync::OnceLock<Option<(PathBuf, PathBuf)>> = std::sync::OnceLock::new();
+    TOOLS.get_or_init(|| {
+        let root = dirs::data_local_dir()?.join("horizon-launcher").join("versions");
+        let mut versions = std::fs::read_dir(root).ok()?.flatten().map(|e| e.path()).collect::<Vec<_>>();
+        versions.sort_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+        versions.into_iter().rev().find_map(|dir| {
+            let (client, prepare) = if cfg!(windows) {
+                (dir.join("horizon-client.exe"), dir.join("horizon-prepare.exe"))
+            } else {
+                (dir.join("horizon-client"), dir.join("horizon-prepare"))
+            };
+            (client.is_file() && prepare.is_file()).then_some((client, prepare))
+        })
+    }).clone()
+}
 
 /// Owned copy of a core `ProgressInfo`, sendable to the UI thread.
 #[derive(Debug, Clone, Default)]
@@ -372,11 +391,150 @@ impl Tasks {
         start: StartAt,
     ) {
         self.run(move |t| {
+            if settings.rust_client && version.id == "26.3" {
+                let result = t.launch_horizon(id, &version, &instance, account, &settings, start.quick_play);
+                let result = result.map(|(game, log)| {
+                    (game, log, version.id.clone(), "Horizon Rust client".to_owned())
+                });
+                t.send(Event::Launched(id, result.map_err(|e| e.chain())));
+                return;
+            }
             let result = t.launch_blocking(id, &version, &instance, account, &settings, start);
             let result = result.map(|(game, log, java)| (game, log, version.id.clone(), java));
             // The toast shows this string; it has to be the whole cause chain, not just Display.
             t.send(Event::Launched(id, result.map_err(|e| e.chain())));
         });
+    }
+
+    fn launch_horizon(
+        &self,
+        id: LaunchId,
+        version: &VersionEntry,
+        instance: &Instance,
+        account: Account,
+        settings: &Settings,
+        quick_play: Option<arctic_core::launch::QuickPlay>,
+    ) -> Result<(GameHandle, PathBuf)> {
+        use std::process::{Command, Stdio};
+        use arctic_core::net::{DownloadJob, download_all};
+
+        if !account.is_microsoft() {
+            return Err(arctic_core::Error::Other(
+                "Horizon requires a Microsoft account that owns Minecraft: Java Edition".into(),
+            ));
+        }
+        let (client, prepare) = horizon_tools().ok_or_else(|| arctic_core::Error::Other(
+            "Horizon 26.3 is not installed. Install it with Horizon Launcher, then restart Arctic.".into(),
+        ))?;
+        let account = if account.needs_refresh(now_secs()) {
+            self.send(Event::LaunchProgress(id, ProgressSnapshot { stage: "Refreshing Microsoft login".into(), ..Default::default() }));
+            let cfg = MsaConfig::load(&self.dirs)?;
+            let fresh = microsoft::refresh(&cfg, &account)?;
+            self.send(Event::AccountRefreshed(fresh.clone()));
+            fresh
+        } else { account };
+
+        let api = |exe: &Path| -> Result<serde_json::Value> {
+            let output = Command::new(exe).arg("--launch-api").output()
+                .map_err(|e| arctic_core::Error::io(exe, e))?;
+            if !output.status.success() {
+                return Err(arctic_core::Error::Other(format!("{} --launch-api failed: {}", exe.display(), String::from_utf8_lossy(&output.stderr).trim())));
+            }
+            serde_json::from_slice(&output.stdout).map_err(|e| arctic_core::Error::Other(format!("Invalid Horizon launch API response: {e}")))
+        };
+        let client_api = api(&client)?;
+        let prepare_api = api(&prepare)?;
+        if client_api["launch_api"] != prepare_api["launch_api"] || prepare_api["minecraft"] != "26.3" {
+            return Err(arctic_core::Error::Other("Horizon client and preparer must be a matching 26.3 build".into()));
+        }
+
+        let game_dir = instance.game_dir(&self.dirs);
+        std::fs::create_dir_all(&game_dir).map_err(|e| arctic_core::Error::io(&game_dir, e))?;
+        let data_dir = self.dirs.root().join("horizon").join("26.3");
+        let resources = data_dir.join("resources");
+        let mut check = Command::new(&prepare);
+        check.args(["--check", "--output"]).arg(&resources).stdout(Stdio::null()).stderr(Stdio::null());
+        let current = check.status().is_ok_and(|s| s.success());
+        if !current {
+            let server = data_dir.join("server.jar");
+            std::fs::create_dir_all(&data_dir).map_err(|e| arctic_core::Error::io(&data_dir, e))?;
+            let json_path = self.dirs.version_dir(&version.id).join(format!("{}.json", version.id));
+            if !json_path.is_file() || !self.dirs.version_dir(&version.id).join(format!("{}.jar", version.id)).is_file() {
+                return Err(arctic_core::Error::Other("Install Minecraft 26.3 in Arctic first so Horizon can use its game files".into()));
+            }
+            let metadata: serde_json::Value = arctic_core::storage::load_json(&json_path)?
+                .ok_or_else(|| arctic_core::Error::Other("Minecraft 26.3 metadata is missing".into()))?;
+            let remote = &metadata["downloads"]["server"];
+            let url = remote["url"].as_str().ok_or_else(|| arctic_core::Error::Other("Minecraft 26.3 server download is unavailable".into()))?;
+            let sha1 = remote["sha1"].as_str().map(str::to_owned);
+            let size = remote["size"].as_u64();
+            self.send(Event::LaunchProgress(id, ProgressSnapshot { stage: "Preparing Horizon 26.3".into(), ..Default::default() }));
+            download_all("Minecraft server files for Horizon", vec![DownloadJob { url: url.into(), dest: server.clone(), sha1, size, lzma: None }], &|_| {})?;
+            let mut command = Command::new(&prepare);
+            command.args(["--prepare", "--complete", "--progress", "json", "--server-jar"])
+                .arg(&server).arg("--minecraft-dir").arg(self.dirs.shared())
+                .arg("--output").arg(&resources);
+            if let Some(component) = metadata["javaVersion"]["component"].as_str() {
+                let java_home = self.dirs.runtimes().join(component);
+                if arctic_core::java::java_executable(&java_home).is_file() {
+                    command.arg("--java-home").arg(java_home);
+                }
+            }
+            let output = command.output()
+                .map_err(|e| arctic_core::Error::io(&prepare, e))?;
+            if !output.status.success() {
+                let detail = String::from_utf8_lossy(&output.stdout)
+                    .lines()
+                    .rev()
+                    .find_map(|line| serde_json::from_str::<serde_json::Value>(line).ok()
+                        .and_then(|value| value["error"].as_str().map(str::to_owned)))
+                    .unwrap_or_else(|| String::from_utf8_lossy(&output.stderr).trim().to_owned());
+                return Err(arctic_core::Error::Other(format!("Horizon resource preparation failed: {detail}")));
+            }
+        }
+
+        let identity = account.identity();
+        let session = serde_json::json!({
+            "name": identity.username,
+            "uuid": identity.uuid,
+            "access_token": identity.access_token,
+            "user_type": "msa",
+            "xuid": identity.xuid,
+        });
+        let session = serde_json::to_vec(&session).map_err(|e| arctic_core::Error::Other(e.to_string()))?;
+        let args = vec![
+            "--resources".into(), resources.to_string_lossy().into_owned(),
+            "--game-dir".into(), game_dir.to_string_lossy().into_owned(),
+            "--home".into(), game_dir.to_string_lossy().into_owned(),
+            "--width".into(), settings.window_width.to_string(),
+            "--height".into(), settings.window_height.to_string(),
+            "--session-stdin".into(),
+        ];
+        let mut args = args;
+        if settings.fullscreen {
+            args.push("--fullscreen".into());
+        }
+        match quick_play {
+            Some(arctic_core::launch::QuickPlay::Server(address)) => {
+                args.extend(["--quickPlayMultiplayer".into(), address]);
+            }
+            Some(arctic_core::launch::QuickPlay::World(world)) => {
+                args.extend(["--quickPlaySingleplayer".into(), world]);
+            }
+            Some(arctic_core::launch::QuickPlay::Duel { .. } | arctic_core::launch::QuickPlay::Replay(_)) => {
+                return Err(arctic_core::Error::Other("Horizon does not support Arctic duels or replays".into()));
+            }
+            None => {}
+        }
+        let log = self.dirs.logs().join(format!("game-horizon-{}.log", id));
+        let secret = account.identity().access_token;
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        let game = arctic_core::launch::spawn_external(&client, &args, &game_dir, &log, &session, &[secret], move |event| {
+            let _ = tx.send(Event::Game(id, event));
+            ctx.request_repaint();
+        })?;
+        self.send(Event::LaunchProgress(id, ProgressSnapshot { stage: "Starting Horizon".into(), percent: Some(100), ..Default::default() }));
+        Ok((game, log))
     }
 
     fn launch_blocking(

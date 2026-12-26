@@ -324,6 +324,7 @@ dependencies = [
  "arctic-share",
  "arctic-voice",
  "discord-rich-presence",
+ "dirs",
  "eframe",
  "egui_commonmark",
  "egui_commonmark_backend",

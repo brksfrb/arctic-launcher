@@ -45,6 +45,7 @@ Press Right Shift in game for the client menu. The client is on by default for V
 ### Launcher
 
 - **Every release.** Pick a version and press Play. Arctic downloads the game and the Java that version needs.
+- **Horizon Rust client.** Minecraft 26.3 can run with Horizon's Rust client from Settings → Experiments. Install Horizon Launcher with a 26.3 build, then install Minecraft 26.3 in Arctic. Arctic prepares Horizon's resources from those local game files and passes your Microsoft session securely over stdin. Java mods and Arctic Client features do not run in Horizon.
 - **Mod loaders, mods and modpacks.** Fabric, Quilt, NeoForge and Forge instances. Search Modrinth and install mods with their dependencies, or install a modpack. Each instance keeps its own version, mods, worlds and Java settings. Move an instance to another Minecraft version and its mods come along (updated where Modrinth has a build, switched off where it does not).
 - **Clashes before you play.** The same mod twice, a mod that breaks another, a missing or too-old requirement, a mod made for another version. Fix each in one click, or play anyway.
 - **Import.** Arctic finds the Minecraft Launcher, Prism, PolyMC, MultiMC, the Modrinth App, CurseForge, ATLauncher, GDLauncher (current and old), TLauncher, SKlauncher, Lunar, Badlion, Feather, LabyMod, Fast Client and Silent Client, and copies instances, worlds, servers and settings. The originals stay. Import one world from a folder or a .zip, and back worlds up.

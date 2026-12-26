@@ -18,7 +18,7 @@ pub mod startup;
 pub mod startup_cache;
 mod truststore;
 
-pub use process::{GameEvent, GameHandle, spawn, spawn_detached};
+pub use process::{GameEvent, GameHandle, spawn, spawn_detached, spawn_external};
 
 use crate::proxy::ProxySettings;
 use std::collections::HashMap;

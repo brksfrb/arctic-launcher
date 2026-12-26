@@ -26,11 +26,7 @@ const THEMES: [(ThemeMode, &str); 4] = [
 /// The groups of the Settings page: one is shown at a time (picked with the chips at the top).
 const GROUPS: [&str; 5] = ["General", "Game", "Network & voice", "Data", "Experiments"];
 
-/// Versions the Rust client can run: 1.8.9 is Arctic's own rewrite, 26.3 is Horizon's.
-const RUST_CLIENT_VERSIONS: [&str; 2] = ["1.8.9", "26.3"];
-
-/// Whether a Rust client is actually here yet. One line to flip when it is.
-const RUST_CLIENT_READY: bool = false;
+const RUST_CLIENT_VERSIONS: [&str; 1] = ["26.3"];
 
 thread_local! {
     /// The group being shown (the UI runs on one thread).
@@ -183,32 +179,32 @@ impl ArcticApp {
             );
             ui.add_space(6.0);
 
-            let usable = RUST_CLIENT_READY && rust_client_version.is_some();
+            let horizon_installed = crate::tasks::horizon_tools().is_some();
+            let usable = horizon_installed && rust_client_version.is_some();
             ui.add_enabled_ui(usable, |ui| {
-                ui.checkbox(&mut s.rust_client, "Use rust rewrite for client");
+                ui.checkbox(&mut s.rust_client, "Use Horizon Rust client for 26.3");
             });
             ui.add_space(4.0);
             ui.label(
                 RichText::new(
-                    "Runs Minecraft 1.8.9 rebuilt in Rust rather than starting the Java game. \
-                     Everything that plugs into Java — Fabric, Forge, OptiFine, mixins — is left \
-                     behind, because there is no JVM for it to plug into.",
+                    "Runs Minecraft 26.3 with Horizon's Rust client and your Arctic-installed game files. \
+                     Java mods and Arctic Client features are unavailable in this mode.",
                 )
                 .small()
                 .color(p.muted),
             );
 
             // Say which of the two reasons it is, rather than leaving a dead switch unexplained.
-            let why = if !RUST_CLIENT_READY {
+            let why = if !horizon_installed {
                 Some(
-                    "Greyed out because the Rust client isn't finished yet. The switch is here so \
-                     you can see it coming; it will turn on by itself when the client can run."
+                    "Greyed out because Horizon 26.3 isn't installed. Install Horizon Launcher and \
+                     its 26.3 build first."
                         .to_owned(),
                 )
             } else {
                 rust_client_version.is_none().then(|| {
                     format!(
-                        "Greyed out because neither {} is installed. The Rust client reads the \
+                        "Greyed out because {} is not installed in Arctic. Horizon reads the \
                          game's textures and sounds from your own copy, so install one of those \
                          versions first — downloading it is enough, you never have to start it.",
                         RUST_CLIENT_VERSIONS.join(" nor ")
@@ -223,9 +219,8 @@ impl ArcticApp {
             ui.add_space(6.0);
             ui.label(
                 RichText::new(
-                    "The idea and the groundwork are Horizon's (playhorizon.dev), who rebuilt \
-                     Minecraft Java Edition 26.3 in Rust. Arctic's client targets 1.8.9 and builds \
-                     on their MIT-licensed work.",
+                    "Horizon is an MIT-licensed Rust client. Arctic starts its installed build, prepares \
+                     resources from your own Minecraft files, and keeps the Java launch option available.",
                 )
                 .small()
                 .color(p.muted),
