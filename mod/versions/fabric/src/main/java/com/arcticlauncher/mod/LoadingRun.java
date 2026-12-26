@@ -15,6 +15,16 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
  * last: the game's own red screen is never drawn in between, not even if this one fails.
  */
 public final class LoadingRun {
+	/** Set by ReloadSliceMixin when main-thread reload tasks yielded after the per-frame budget. */
+	public static volatile boolean yieldedReloadTasks;
+
+	private static volatile boolean overlayActive;
+
+	/** True while Arctic LoadingOverlay is currently active (startup or resource-pack reload). */
+	public static boolean isOverlayActive() {
+		return overlayActive;
+	}
+
 	private final int night;
 	private final long shownAt = System.nanoTime();
 	private final long hold = LoadingClock.hold();
@@ -22,6 +32,7 @@ public final class LoadingRun {
 	private GfxImpl gfx;
 
 	private LoadingRun(Style style) {
+		overlayActive = true;
 		night = LoadingScene.night(style);
 		try {
 			scene = new LoadingScene(style, LoadingPixels.INSTANCE);
@@ -74,7 +85,9 @@ public final class LoadingRun {
 				double x = mc.mouseHandler.xpos() * width / Math.max(1, window.getScreenWidth());
 				double y = mc.mouseHandler.ypos() * height / Math.max(1, window.getScreenHeight());
 				//#endif
-				scene.draw(gfx, width, height, x, y, Compat.mouseHeld(KeyCodes.MOUSE_LEFT), progress, leaving, alpha);
+				boolean busy = yieldedReloadTasks;
+				yieldedReloadTasks = false;
+				scene.draw(gfx, width, height, x, y, Compat.mouseHeld(KeyCodes.MOUSE_LEFT), progress, leaving, alpha, busy);
 				return;
 			} catch (Throwable e) {
 				failed(e);
@@ -104,6 +117,8 @@ public final class LoadingRun {
 
 	/** The overlay is gone. */
 	public void end() {
+		overlayActive = false;
+		yieldedReloadTasks = false;
 		LoadingScene ending = scene;
 		scene = null;
 		if (ending != null) {

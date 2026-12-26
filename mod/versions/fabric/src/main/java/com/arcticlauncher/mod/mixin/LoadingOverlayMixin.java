@@ -58,7 +58,11 @@ abstract class LoadingOverlayMixin {
 	private boolean arctic$ours() {
 		if (!arctic$decided) {
 			arctic$decided = true;
-			arctic$run = LoadingRun.begin();
+			if (fadeIn && net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("rrls")) {
+				arctic$run = null;
+			} else {
+				arctic$run = LoadingRun.begin();
+			}
 		}
 		return arctic$run != null;
 	}

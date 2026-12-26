@@ -165,7 +165,8 @@
 		"OverlayDoneMixin",<% } %><% if (startup) { %>
 		"CrashReportPreloadMixin",
 		"LoadingFadeMixin",
-		"LoadingOverlayMixin",<% } %>
+		"LoadingOverlayMixin",
+		"ReloadSliceMixin",<% } %>
 		"CrashReportFlagMixin",
 		"WindowMaximizeMixin",
 		"WindowTitleMixin",

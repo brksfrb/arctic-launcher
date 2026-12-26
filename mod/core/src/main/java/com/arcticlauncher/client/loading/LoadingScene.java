@@ -59,6 +59,10 @@ public final class LoadingScene {
 	 * {@code actual} is how much is loaded, 0 to 1; {@code alpha} fades the whole scene.
 	 */
 	public void draw(Gfx gfx, int width, int height, double mouseX, double mouseY, boolean down, float actual, boolean leaving, float alpha) {
+		draw(gfx, width, height, mouseX, mouseY, down, actual, leaving, alpha, false);
+	}
+
+	public void draw(Gfx gfx, int width, int height, double mouseX, double mouseY, boolean down, float actual, boolean leaving, float alpha, boolean busy) {
 		if (closed || width <= 0 || height <= 0) {
 			return;
 		}
@@ -70,7 +74,7 @@ public final class LoadingScene {
 		w = width / s;
 		h = height / s;
 		release(retired);
-		take(width, height);
+		take(width, height, busy);
 		advance(dt, (float) mouseX / s, (float) mouseY / s, down, actual, leaving);
 		if (alpha <= 0f) {
 			return;
@@ -107,9 +111,9 @@ public final class LoadingScene {
 			gfx.pop();
 			gfx.opacity(before);
 			g = null;
-			// Pace the loading screen at 60 FPS (VSync rate) so VSync-off configs don't burn 100% iGPU during boot.
+			// Pace the loading screen at 60 FPS when idle, but never sleep when reload tasks are queued.
 			long nowNs = System.nanoTime();
-			if (lastFrameEnd != 0L) {
+			if (!busy && lastFrameEnd != 0L) {
 				long remaining = MIN_FRAME_NS - (nowNs - lastFrameEnd);
 				if (remaining > 500_000L && remaining < MIN_FRAME_NS) {
 					java.util.concurrent.locks.LockSupport.parkNanos(remaining);
@@ -142,11 +146,13 @@ public final class LoadingScene {
 		}
 	}
 
-	private void take(int width, int height) {
+	private void take(int width, int height, boolean busy) {
 		painter.want(width, height);
-		int[] pixels = painter.takeSky();
-		if (pixels != null) {
-			sky = textures.stream("sky", pixels, AuroraSky.W, AuroraSky.H);
+		if (!busy || sky == null) {
+			int[] pixels = painter.takeSky();
+			if (pixels != null) {
+				sky = textures.stream("sky", pixels, AuroraSky.W, AuroraSky.H);
+			}
 		}
 		LoadingPainter.Ready ready = painter.takeArt();
 		if (ready != null) {

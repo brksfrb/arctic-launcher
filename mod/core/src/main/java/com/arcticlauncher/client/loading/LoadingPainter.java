@@ -59,7 +59,7 @@ final class LoadingPainter implements Runnable {
 	void start() {
 		Thread thread = new Thread(this, "Arctic loading screen painter"); // i18n-ignore: thread name
 		thread.setDaemon(true);
-		thread.setPriority(Thread.MIN_PRIORITY);
+		thread.setPriority(Thread.NORM_PRIORITY - 1);
 		thread.start();
 	}
 
@@ -120,6 +120,7 @@ final class LoadingPainter implements Runnable {
 					artW = w;
 					artH = h;
 					offer(made);
+					Thread.currentThread().setPriority(Thread.MIN_PRIORITY);
 				}
 				boolean taken;
 				synchronized (this) {

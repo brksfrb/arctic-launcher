@@ -10,9 +10,10 @@ class LoadingScreenSkipTest {
 
 	@Test
 	void stepsAsideForEveryOtherLoadingScreenMod() {
-		for (String id : new String[] {"dark-loading-screen", "fancymenu", "drippyloadingscreen", "22mod", "mod22", "bhmenu", "custom-splash-screen", "rrls"}) {
+		for (String id : new String[] {"dark-loading-screen", "fancymenu", "drippyloadingscreen", "22mod", "mod22", "bhmenu", "custom-splash-screen"}) {
 			assertTrue(GlassRenderMixinPlugin.skipsLoadingScreen(LOADING, id::equals), id);
 		}
+		assertFalse(GlassRenderMixinPlugin.skipsLoadingScreen(LOADING, "rrls"::equals));
 		assertFalse(GlassRenderMixinPlugin.skipsLoadingScreen(LOADING, id -> false));
 		assertFalse(GlassRenderMixinPlugin.skipsLoadingScreen("com.arcticlauncher.mod.mixin.LoadingFadeMixin", id -> true));
 	}

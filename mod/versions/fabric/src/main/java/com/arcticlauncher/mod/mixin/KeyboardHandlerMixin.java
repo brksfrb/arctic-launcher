@@ -156,12 +156,23 @@ abstract class KeyboardHandlerMixin {
 			return false;
 		}
 		Screen screen = Compat.screen();
+		int coreKey = Input.key(key);
 		if (screen == null) {
-			return ArcticClient.keyPressed(Input.key(key));
+			return ArcticClient.keyPressed(coreKey);
 		}
-		// Only Minecraft's own navigation screens; any other screen may be taking text.
+		if (coreKey == com.arcticlauncher.client.Keys.SEARCH) {
+			if (screen instanceof com.arcticlauncher.mod.PageScreen
+					&& ((com.arcticlauncher.mod.PageScreen) screen).page() instanceof com.arcticlauncher.client.menu.CommandPalette) {
+				Compat.setScreen(null);
+				return true;
+			}
+			if (CapsLockInput.context(screen) == Context.SHORTCUTS) {
+				return ArcticClient.screenKeyPressed(coreKey);
+			}
+		}
+		// Only Minecraft's own navigation screens for bare menu keys; any other screen may be taking text.
 		return MenuKeyScreens.navigation(screen.getClass())
 				&& MenuKeyScreens.takesKeys(screen.getClass(), CapsLockInput.context(screen) == Context.TEXT)
-				&& ArcticClient.screenKeyPressed(Input.key(key));
+				&& ArcticClient.screenKeyPressed(coreKey);
 	}
 }
