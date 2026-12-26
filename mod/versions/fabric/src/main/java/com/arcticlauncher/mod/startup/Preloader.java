@@ -63,7 +63,7 @@ public final class Preloader {
 	/** Mixin's refusal to load a mixin class directly: expected for a list that names one, not a failure. */
 	static boolean isIllegalClassLoad(Throwable error) {
 		for (int depth = 0; error != null && depth < 8; depth++, error = error.getCause()) {
-			if ("IllegalClassLoadError".equals(error.getClass().getSimpleName())) return true;
+			if ("IllegalClassLoadError".equals(error.getClass().getSimpleName())) return true; // i18n-ignore: class name
 		}
 		return false;
 	}
