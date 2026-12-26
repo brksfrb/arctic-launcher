@@ -36,17 +36,24 @@ public final class NowPlaying {
 		public final String title;
 		public final String artist;
 		public final long positionMs;
+		public final long rawPositionMs;
 		public final long durationMs;
 		public final String artHash;
 		public final long fetchedAtMs;
 
 		public State(boolean active, boolean playing, String title, String artist,
 				long positionMs, long durationMs, String artHash, long fetchedAtMs) {
+			this(active, playing, title, artist, positionMs, positionMs, durationMs, artHash, fetchedAtMs);
+		}
+
+		public State(boolean active, boolean playing, String title, String artist,
+				long positionMs, long rawPositionMs, long durationMs, String artHash, long fetchedAtMs) {
 			this.active = active;
 			this.playing = playing;
 			this.title = title == null ? "" : title;
 			this.artist = artist == null ? "" : artist;
 			this.positionMs = Math.max(0, positionMs);
+			this.rawPositionMs = Math.max(0, rawPositionMs);
 			this.durationMs = Math.max(0, durationMs);
 			this.artHash = artHash == null ? "" : artHash;
 			this.fetchedAtMs = fetchedAtMs;
@@ -123,7 +130,21 @@ public final class NowPlaying {
 			long pos = obj.has("position_ms") ? obj.get("position_ms").getAsLong() : 0;
 			long dur = obj.has("duration_ms") ? obj.get("duration_ms").getAsLong() : 0;
 			String artHash = obj.has("art_hash") ? obj.get("art_hash").getAsString() : "";
-			state = new State(true, playing, title, artist, pos, dur, artHash, System.currentTimeMillis());
+			long now = System.currentTimeMillis();
+			State prev = state;
+			long anchorPos = pos;
+			long anchorAt = now;
+			if (prev != null && prev.active && prev.playing && playing
+					&& prev.title.equals(title) && prev.artist.equals(artist) && prev.durationMs == dur) {
+				long predicted = prev.livePositionMs();
+				boolean minorJitter = Math.abs(pos - predicted) < 1500L;
+				boolean staleCheckpoint = pos == prev.rawPositionMs && predicted < dur;
+				if (minorJitter || staleCheckpoint) {
+					anchorPos = prev.positionMs;
+					anchorAt = prev.fetchedAtMs;
+				}
+			}
+			state = new State(true, playing, title, artist, anchorPos, pos, dur, artHash, anchorAt);
 
 			if (wantArt && !artHash.isEmpty() && !artHash.equals(uploadedArtHash)) {
 				String artRaw = Http.getText(url + "/v1/media/art", secret);

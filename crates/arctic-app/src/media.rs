@@ -50,6 +50,10 @@ fn query_windows(spotify_only: bool) -> Value {
         GlobalSystemMediaTransportControlsSessionPlaybackStatus,
     };
     use windows::Storage::Streams::DataReader;
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+
+    // WinRT SMTC calls on HTTP bridge worker threads require COM initialization.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
 
     let manager = match GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
         .and_then(|op| op.join())
@@ -127,6 +131,13 @@ fn query_windows(spotify_only: bool) -> Value {
         .map(|st| st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
         .unwrap_or(false);
 
+    let now_ft_100ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| {
+            ((d.as_secs() as i64) + 11_644_473_600) * 10_000_000 + (d.subsec_nanos() as i64) / 100
+        })
+        .unwrap_or(0);
+
     let (position_ms, duration_ms) = session
         .GetTimelineProperties()
         .map(|tl| {
@@ -143,7 +154,23 @@ fn query_windows(spotify_only: bool) -> Value {
                 .map(|d| (d.Duration / 10_000).max(0))
                 .unwrap_or(0);
             let dur = (end - start).max(0);
-            let cur = (pos - start).clamp(0, if dur > 0 { dur } else { pos.max(0) });
+            // SMTC Position() is a checkpoint recorded at LastUpdatedTime(); extrapolate while playing.
+            let extra_ms = if playing {
+                tl.LastUpdatedTime()
+                    .ok()
+                    .map(|dt| dt.UniversalTime)
+                    .filter(|&u| u > 0 && now_ft_100ns > u)
+                    .map(|u| ((now_ft_100ns - u) / 10_000).min(24 * 60 * 60 * 1000))
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            let raw_cur = (pos - start).max(0) + extra_ms;
+            let cur = if dur > 0 {
+                raw_cur.clamp(0, dur)
+            } else {
+                raw_cur
+            };
             (cur, dur)
         })
         .unwrap_or((0, 0));

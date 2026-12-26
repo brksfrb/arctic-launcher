@@ -58,7 +58,7 @@ abstract class HeldItemMixin {
 			org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
 		arctic$applyLowShield(stack, pose);
 	}
-	//#elif MC >= 26.1
+	//#elif MC >= 26.2
 	@org.spongepowered.asm.mixin.injection.Inject(
 			method = "submitArmWithItem",
 			at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", shift = At.Shift.AFTER),
