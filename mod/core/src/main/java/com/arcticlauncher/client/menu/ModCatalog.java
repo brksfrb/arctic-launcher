@@ -167,7 +167,7 @@ final class ModCatalog {
 									FolderOpener.open(dir);
 								}});
 						File[] files = dir.isDirectory()
-								? dir.listFiles((d, name) -> name.toLowerCase(java.util.Locale.ROOT).endsWith(".schem"))
+								? dir.listFiles((d, name) -> { String lo = name.toLowerCase(java.util.Locale.ROOT); return lo.endsWith(".schem") || lo.endsWith(".litematic"); })
 								: null;
 						if (files != null && files.length > 0) {
 							java.util.Arrays.sort(files, java.util.Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));

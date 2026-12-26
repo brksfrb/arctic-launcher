@@ -46,9 +46,9 @@ public final class SchemUploader {
 		}
 		FilePicker.pickFile(
 				Lang.t("platform.choose_schematic"),
-				"Schematic (*.schem)", // i18n-ignore
+				"Schematic (*.schem, *.litematic)", // i18n-ignore
 				null,
-				new String[] { "schem" },
+				new String[] { "schem", "litematic" },
 				file -> uploadFile(file, onSent),
 				() -> Notices.post(Lang.t("platform.schem_failed"), Lang.t("platform.no_file_picker")));
 	}
@@ -69,6 +69,10 @@ public final class SchemUploader {
 		Thread worker = new Thread(() -> {
 			try {
 				byte[] raw = Files.readAllBytes(file.toPath());
+				boolean isLitematic = file.getName().toLowerCase(Locale.ROOT).endsWith(".litematic");
+				if (isLitematic) {
+					raw = com.arcticlauncher.client.feature.LitematicToSchem.convert(raw);
+				}
 				if (raw.length == 0 || raw.length > MAX_BYTES) {
 					RenderWork.post(() -> Notices.post(Lang.t("platform.schem_failed"), Lang.t("platform.schem_too_large")));
 					return;
@@ -162,7 +166,10 @@ public final class SchemUploader {
 		if (clean.isEmpty()) {
 			return "schematic.schem"; // i18n-ignore
 		}
-		if (!clean.toLowerCase(Locale.ROOT).endsWith(".schem")) {
+		String lower = clean.toLowerCase(Locale.ROOT);
+		if (lower.endsWith(".litematic")) {
+			clean = clean.substring(0, clean.length() - ".litematic".length()) + ".schem";
+		} else if (!lower.endsWith(".schem")) {
 			clean = clean + ".schem";
 		}
 		return clean;
