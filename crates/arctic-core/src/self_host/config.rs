@@ -13,6 +13,7 @@ pub const DEFAULT_RAM_MB: u32 = 2048;
 pub const MIN_RAM_MB: u32 = 512;
 pub const DEFAULT_CPU_PERCENT: u8 = 80;
 pub const MIN_CPU_PERCENT: u8 = 10;
+pub const MAX_EXTRA_PORTS: usize = 2;
 const MAX_NAME_CHARS: usize = 48;
 const MANIFEST: &str = "server.json";
 
@@ -93,6 +94,16 @@ impl JvmPreset {
     pub const ALL: [Self; 3] = [Self::Aikar, Self::Zgc, Self::Basic];
 }
 
+
+/// An extra UDP port allocation forwarded through the Arctic relay (e.g. Simple Voice Chat, GeyserMC).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtraPort {
+    pub id: String,
+    pub local_port: u16,
+    #[serde(default)]
+    pub note: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerConfig {
     pub id: String,
@@ -122,6 +133,9 @@ pub struct ServerConfig {
     /// The downloaded server build; `None` until the first download is done.
     #[serde(default)]
     pub build: Option<String>,
+    /// Extra UDP port allocations forwarded through the relay.
+    #[serde(default)]
+    pub extra_ports: Vec<ExtraPort>,
 }
 
 /// What the "Create server" form asks for.
@@ -204,6 +218,7 @@ impl ServerConfig {
             jvm_preset: JvmPreset::default(),
             jvm_args: String::new(),
             build: None,
+            extra_ports: Vec::new(),
         })
     }
 
@@ -325,6 +340,28 @@ fn check_ram(ram_mb: u32, total_mb: Option<u64>) -> Result<()> {
 /// Worth a warning: the server would get over half of this computer's memory.
 pub fn ram_is_risky(ram_mb: u32, total_mb: Option<u64>) -> bool {
     total_mb.is_some_and(|total| u64::from(ram_mb) > total / 2)
+}
+
+
+pub(super) fn sanitize_port_note(raw: &str) -> String {
+    raw.trim().chars().take(48).collect()
+}
+
+pub(super) fn validate_extra_port(local_port: u16, existing: &[ExtraPort]) -> Result<()> {
+    if local_port < 1024 {
+        return Err(Error::Other("Use a port from 1024 to 65535.".into()));
+    }
+    if existing.len() >= MAX_EXTRA_PORTS {
+        return Err(Error::Other(format!(
+            "Up to {MAX_EXTRA_PORTS} extra UDP ports are supported per server."
+        )));
+    }
+    if existing.iter().any(|p| p.local_port == local_port) {
+        return Err(Error::Other(format!(
+            "UDP port {local_port} is already allocated for this server."
+        )));
+    }
+    Ok(())
 }
 
 fn check_cpu(percent: u8) -> Result<()> {

@@ -360,7 +360,7 @@ function show() {
   const here = place("address_local"), lan = place("address_lan"), open = place("public_address"), soon = h("div.muted");
   open.el.append(soon);
   const names = { console: t("console"), players: t("players"), files: t("files"), addons: t(s.addons_dir === "mods" ? "addons_mods" : "addons_plugins"),
-    properties: t("properties"), backups: t("worlds_backups"), settings: t("startup") };
+    properties: t("properties"), network: strings["hosting.network"] || "Network", backups: t("worlds_backups"), settings: t("startup") };
   const body = h("section");
   const tabs = h("div.tabs", { role: "tablist" }, Object.entries(names)
     .filter(([id]) => id !== "addons" || s.addons_dir)
@@ -788,6 +788,108 @@ const pages = {
     try { await load(); } catch (e) { if (!folder) throw e; folder = ""; await load(); }
   },
 
+  network(body, initial) {
+    const primaryAddr = h("button.copy", { title: t("copy_address"), onclick: () => act(() => copy(primaryAddr.textContent)) });
+    const primaryStatus = h("span.badge");
+    const primaryLocal = h("span.muted");
+    const list = h("div.stack");
+    const portInput = h("input", { type: "number", min: 1024, max: 65535, placeholder: "24454", style: "width:110px" });
+    const noteInput = h("input", { type: "text", maxLength: 48, placeholder: "Simple Voice Chat, Geyser, ...", style: "flex:1;min-width:160px" });
+
+    let latest = initial;
+    let lastAllocKey = "";
+
+    const addPort = async (localPort, note) => {
+      const updated = await api("POST", at("/ports"), { local_port: localPort, note });
+      latest = updated;
+      render(updated);
+      toast("Allocated UDP port " + localPort);
+    };
+
+    const btnSvc = button("+ Simple Voice Chat (24454)", () => addPort(24454, "Simple Voice Chat"));
+    const btnGeyser = button("+ GeyserMC (19132)", () => addPort(19132, "GeyserMC"));
+    const btnAdd = button("Add UDP Port", async () => {
+      const p = Number(portInput.value);
+      if (!Number.isInteger(p) || p < 1024 || p > 65535) {
+        toast("Enter a port between 1024 and 65535.", true);
+        return;
+      }
+      await addPort(p, noteInput.value);
+      portInput.value = "";
+      noteInput.value = "";
+    }, ".primary");
+
+    const render = s => {
+      const reachable = s.tunnel && s.tunnel.state === "connected";
+      const running = s.stats && s.stats.state !== "offline";
+      primaryAddr.textContent = s.subdomain;
+      primaryAddr.disabled = !reachable;
+      primaryStatus.replaceChildren(h("span.dot." + (reachable ? "online" : "offline")), reachable ? "PRIMARY · TCP 25565" : "PRIMARY · Offline");
+      primaryLocal.textContent = "Local: " + s.local_address + (s.lan_address ? " · LAN: " + s.lan_address : "");
+
+      const allocs = s.allocations || [];
+      const full = allocs.length >= 2;
+      btnSvc.disabled = full || allocs.some(a => a.local_port === 24454);
+      btnGeyser.disabled = full || allocs.some(a => a.local_port === 19132);
+      btnAdd.disabled = full;
+
+      const key = JSON.stringify({ allocs, reachable, running });
+      if (key === lastAllocKey) return;
+      lastAllocKey = key;
+
+      if (!allocs.length) {
+        list.replaceChildren(h("div.muted", null, "No extra UDP ports yet. Add one for Simple Voice Chat or GeyserMC."));
+        return;
+      }
+      list.replaceChildren(...allocs.map(a => {
+        const pubEl = a.public_address
+          ? h("button.copy", { title: t("copy_address"), onclick: () => act(() => copy(a.public_address)) }, a.public_address)
+          : h("span.muted", null, running ? (reachable ? "Allocating public UDP port…" : "Waiting for relay…") : "Public port assigns when server starts");
+        const noteEl = h("input", {
+          type: "text", value: a.note || "", maxLength: 48, placeholder: "Add a note (e.g. Simple Voice Chat)",
+          style: "flex:1;min-width:140px",
+          onchange: () => act(async () => {
+            await api("PUT", at("/ports/" + encodeURIComponent(a.id)), { note: noteEl.value });
+            toast(t("saved"));
+          })
+        });
+        const delBtn = button("Remove", async () => {
+          const updated = await api("DELETE", at("/ports/" + encodeURIComponent(a.id)));
+          latest = updated;
+          lastAllocKey = "";
+          render(updated);
+          toast("Removed UDP port " + a.local_port);
+        }, ".danger");
+        return h("div.item", { style: "gap:10px;flex-wrap:wrap" },
+          h("div.stack", { style: "gap:2px;min-width:220px" },
+            h("div.row", { style: "gap:8px;align-items:center" },
+              h("span.badge", null, "UDP " + a.local_port),
+              a.public_port ? h("span.badge", null, "Public :" + a.public_port) : null),
+            pubEl),
+          noteEl,
+          delBtn);
+      }));
+    };
+
+    const prevLive = live;
+    live = s => {
+      prevLive(s);
+      if (s) { latest = s; render(s); }
+    };
+
+    body.replaceChildren(h("div.stack", null,
+      h("div.card.stack", null,
+        h("div.head", null, h("h3", null, "Primary Allocation"), primaryStatus),
+        h("div.row.between", { style: "flex-wrap:wrap;gap:8px" }, primaryAddr, primaryLocal)),
+      h("div.card.stack", null,
+        h("div.head", null, h("h3", null, "Extra UDP Port Allocations"), h("span.muted", null, "Up to 2 UDP ports per server")),
+        h("div.row", { style: "flex-wrap:wrap;gap:8px" }, btnSvc, btnGeyser),
+        h("div.row", { style: "flex-wrap:wrap;gap:8px" }, portInput, noteInput, btnAdd),
+        list,
+        h("div.muted", { style: "font-size:12px" },
+          "Simple Voice Chat tip: keep port=24454 and set voice_host=<public address> in plugins/voicechat/voicechat-server.properties (or config/voicechat/voicechat-server.properties on Fabric)."))));
+    render(initial);
+  },
   async settings(body) {
     const now = await api("GET", at("/settings"));
     const name = h("input", { type: "text", value: now.name, maxLength: 48 });

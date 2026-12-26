@@ -381,6 +381,7 @@ impl Server {
             server_id: self.id.clone(),
             hostname: config.subdomain.clone(),
             local_port: config.port,
+            extra_udp_ports: config.extra_ports.iter().map(|p| p.local_port).collect(),
         };
         if let Some(out) = child.stdout.take() {
             let (server, host) = (Arc::clone(self), Arc::clone(&host.tunnel));

@@ -30,7 +30,8 @@ use serde::Serialize;
 
 pub use addons::{Addon, MAX_UPLOAD_BYTES};
 pub use backups::{Backup, World};
-pub use config::{CpuPriority, JvmPreset, NewServer, ServerConfig, Settings, Software};
+pub use config::{
+    ExtraPort, MAX_EXTRA_PORTS,CpuPriority, JvmPreset, NewServer, ServerConfig, Settings, Software};
 pub use console::Line;
 pub use players::Player;
 pub use properties::Fields;
@@ -50,6 +51,16 @@ use tunnel::{TunnelClient, TunnelState};
 const TRASH: &str = ".deleted-";
 
 /// Everything a page needs to show a server.
+/// Live status of one extra UDP port allocation on the relay.
+#[derive(Debug, Clone, Serialize)]
+pub struct PortAllocationView {
+    pub id: String,
+    pub local_port: u16,
+    pub public_port: Option<u16>,
+    pub public_address: Option<String>,
+    pub note: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ServerView {
     #[serde(flatten)]
@@ -70,6 +81,7 @@ pub struct ServerView {
     pub players: Vec<Player>,
     /// "plugins", "mods" or nothing.
     pub addons_dir: Option<&'static str>,
+    pub allocations: Vec<PortAllocationView>,
 }
 
 pub(crate) struct Inner {
@@ -190,6 +202,70 @@ impl Host {
             changed.save(&server.dir)?;
             *config = changed;
         }
+        Ok(self.0.view(&server))
+    }
+
+
+    /// Add an extra UDP port allocation (e.g. Simple Voice Chat 24454, GeyserMC 19132).
+    pub fn add_extra_port(&self, id: &str, local_port: u16, note: &str) -> Result<ServerView> {
+        let server = self.server(id)?;
+        let udp_ports = {
+            let mut config = lock(&server.config);
+            config::validate_extra_port(local_port, &config.extra_ports)?;
+            let mut changed = config.clone();
+            let port_id = format!("udp-{local_port}");
+            changed.extra_ports.push(ExtraPort {
+                id: port_id,
+                local_port,
+                note: config::sanitize_port_note(note),
+            });
+            changed.save(&server.dir)?;
+            let ports: Vec<u16> = changed.extra_ports.iter().map(|p| p.local_port).collect();
+            *config = changed;
+            ports
+        };
+        self.0.tunnel.set_udp_ports(id, udp_ports);
+        Ok(self.0.view(&server))
+    }
+
+    /// Update the note on an extra UDP port allocation.
+    pub fn update_extra_port_note(
+        &self,
+        id: &str,
+        port_id: &str,
+        note: &str,
+    ) -> Result<ServerView> {
+        let server = self.server(id)?;
+        {
+            let mut config = lock(&server.config);
+            let mut changed = config.clone();
+            let Some(entry) = changed.extra_ports.iter_mut().find(|p| p.id == port_id) else {
+                return Err(Error::Other("Port allocation not found.".into()));
+            };
+            entry.note = config::sanitize_port_note(note);
+            changed.save(&server.dir)?;
+            *config = changed;
+        }
+        Ok(self.0.view(&server))
+    }
+
+    /// Remove an extra UDP port allocation.
+    pub fn delete_extra_port(&self, id: &str, port_id: &str) -> Result<ServerView> {
+        let server = self.server(id)?;
+        let udp_ports = {
+            let mut config = lock(&server.config);
+            let mut changed = config.clone();
+            let before = changed.extra_ports.len();
+            changed.extra_ports.retain(|p| p.id != port_id);
+            if changed.extra_ports.len() == before {
+                return Err(Error::Other("Port allocation not found.".into()));
+            }
+            changed.save(&server.dir)?;
+            let ports: Vec<u16> = changed.extra_ports.iter().map(|p| p.local_port).collect();
+            *config = changed;
+            ports
+        };
+        self.0.tunnel.set_udp_ports(id, udp_ports);
         Ok(self.0.view(&server))
     }
 
@@ -514,6 +590,28 @@ impl Inner {
             join_address: tunnel::join_address(&tunnel, &config.subdomain, port),
             tunnel,
             addons_dir: config.software.addons_dir(),
+            allocations: {
+                let live_udp = self.tunnel.udp_allocations(&server.id);
+                config
+                    .extra_ports
+                    .iter()
+                    .map(|p| {
+                        let public_port = live_udp
+                            .iter()
+                            .find(|a| a.local_port == p.local_port)
+                            .map(|a| a.public_port);
+                        let public_address =
+                            public_port.map(|pub_p| format!("{}:{pub_p}", config.subdomain));
+                        PortAllocationView {
+                            id: p.id.clone(),
+                            local_port: p.local_port,
+                            public_port,
+                            public_address,
+                            note: p.note.clone(),
+                        }
+                    })
+                    .collect()
+            },
             config,
         }
     }

@@ -283,6 +283,19 @@ struct CommandBody {
 }
 
 #[derive(Deserialize)]
+struct PortBody {
+    local_port: u16,
+    #[serde(default)]
+    note: String,
+}
+
+#[derive(Deserialize)]
+struct PortNoteBody {
+    #[serde(default)]
+    note: String,
+}
+
+#[derive(Deserialize)]
 struct InstallBody {
     project_id: String,
 }
@@ -517,6 +530,17 @@ fn route(
                 ("DELETE", ["backups", name]) => {
                     host.delete_backup(id, name)?;
                     Reply::done()
+                }
+                ("POST", ["ports"]) => {
+                    let body: PortBody = request.json()?;
+                    Reply(201, serde_json::to_value(host.add_extra_port(id, body.local_port, &body.note)?).unwrap())
+                }
+                ("PUT", ["ports", port_id]) => {
+                    let body: PortNoteBody = request.json()?;
+                    Reply::json(&host.update_extra_port_note(id, port_id, &body.note)?)
+                }
+                ("DELETE", ["ports", port_id]) => {
+                    Reply::json(&host.delete_extra_port(id, port_id)?)
                 }
                 _ => Reply::error(404, "Not found"),
             }
