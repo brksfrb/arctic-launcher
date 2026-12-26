@@ -1092,5 +1092,7 @@
   "mods.music_next_key": "Tecla Próxima faixa",
   "mods.music_next_key_desc": "Pula para a próxima música.",
   "mods.music_prev_key": "Tecla Faixa anterior",
-  "mods.music_prev_key_desc": "Volta para a música anterior."
+  "mods.music_prev_key_desc": "Volta para a música anterior.",
+  "mods.effects_compact": "Modo compacto (ícone e tempo)",
+  "mods.effects_compact_desc": "Mostra apenas o ícone da poção e o tempo restante."
 }

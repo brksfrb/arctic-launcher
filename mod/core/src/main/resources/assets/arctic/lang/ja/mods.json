@@ -1092,5 +1092,7 @@
   "mods.music_next_key": "次の曲キー",
   "mods.music_next_key_desc": "次の曲にスキップします。",
   "mods.music_prev_key": "前の曲キー",
-  "mods.music_prev_key_desc": "前の曲に戻ります。"
+  "mods.music_prev_key_desc": "前の曲に戻ります。",
+  "mods.effects_compact": "コンパクト表示（アイコンと時間）",
+  "mods.effects_compact_desc": "効果名を省略し、アイコンと残り時間のみ表示します。"
 }

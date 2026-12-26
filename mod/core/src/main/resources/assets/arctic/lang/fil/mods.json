@@ -1092,5 +1092,7 @@
   "mods.music_next_key": "Next track key",
   "mods.music_next_key_desc": "Lumaktaw sa susunod na kanta.",
   "mods.music_prev_key": "Previous track key",
-  "mods.music_prev_key_desc": "Bumalik sa nakaraang kanta."
+  "mods.music_prev_key_desc": "Bumalik sa nakaraang kanta.",
+  "mods.effects_compact": "Compact mode (icon at oras)",
+  "mods.effects_compact_desc": "Ipakita lang ang icon ng potion at natitirang oras."
 }

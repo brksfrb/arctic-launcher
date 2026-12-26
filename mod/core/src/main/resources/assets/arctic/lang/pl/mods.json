@@ -1092,5 +1092,7 @@
   "mods.music_next_key": "Klawisz Następny utwór",
   "mods.music_next_key_desc": "Przechodzi do następnego utworu.",
   "mods.music_prev_key": "Klawisz Poprzedni utwór",
-  "mods.music_prev_key_desc": "Wraca do poprzedniego utworu."
+  "mods.music_prev_key_desc": "Wraca do poprzedniego utworu.",
+  "mods.effects_compact": "Tryb kompaktowy (ikona i czas)",
+  "mods.effects_compact_desc": "Pokazuje tylko ikonę efektu i pozostały czas."
 }

@@ -1092,5 +1092,7 @@
   "mods.music_next_key": "下一首键",
   "mods.music_next_key_desc": "跳到下一首歌曲。",
   "mods.music_prev_key": "上一首键",
-  "mods.music_prev_key_desc": "返回上一首歌曲。"
+  "mods.music_prev_key_desc": "返回上一首歌曲。",
+  "mods.effects_compact": "紧凑模式（仅图标与时间）",
+  "mods.effects_compact_desc": "仅显示药水图标和剩余时间，不显示效果名称。"
 }

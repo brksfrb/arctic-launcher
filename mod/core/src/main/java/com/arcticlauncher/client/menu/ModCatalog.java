@@ -344,6 +344,10 @@ final class ModCatalog {
 							list.onChange(() -> c.countedItems = list.text());
 							f.put(list, f.x, top, f.w, Form.ROW - 4);
 						}
+						if ("effects".equals(w.id)) {
+							f.section(Lang.t("hud.effects"));
+							f.toggle(Lang.t("mods.effects_compact"), Lang.t("mods.effects_compact_desc"), () -> c.effectsCompact, on -> c.effectsCompact = on);
+						}
 						if ("stopwatch".equals(w.id)) {
 							f.section(Lang.t("mods.key"));
 							f.key(Lang.t("mods.stopwatch_key"), Lang.t("mods.starts_stops_and_clears_it"), Form.key(() -> c.stopwatchKey, k -> c.stopwatchKey = k));

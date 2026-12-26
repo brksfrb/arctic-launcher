@@ -22,6 +22,9 @@ use crate::loaders::LoaderKind;
 use crate::storage::{load_json, save_json};
 
 const ENTITY_CULLING: &str = "NNAgCjsB";
+const SLIPSTREAM: &str = "XDGYMuZ6";
+const CULL_FEWER_LEAVES: &str = "alhWWxax";
+const SODIUM_RELIEF: &str = "hoTWysuQ";
 
 /// (Modrinth project id, name). Each is skipped if it has no build yet
 /// for the version; required dependencies come along automatically.
@@ -34,6 +37,9 @@ pub const MODS: &[(&str, &str)] = &[
     (ENTITY_CULLING, "EntityCulling"),
     ("RSeLon5O", "Particle Core"),
     ("g96Z4WVZ", "BadOptimizations"),
+    (CULL_FEWER_LEAVES, "Cull Fewer Leaves"),
+    (SODIUM_RELIEF, "Sodium Relief"),
+    (SLIPSTREAM, "Slipstream"),
 ];
 
 /// Extras the player can add to any Fabric/Quilt/Vanilla instance (Modrinth project id, name, what it
@@ -60,6 +66,12 @@ fn provided_by(project: &str) -> (&'static [&'static str], &'static [&'static st
         ENTITY_CULLING => (&["entityculling"], &[]),
         "RSeLon5O" => (&["particle_core"], &[]),
         "g96Z4WVZ" => (&["badoptimizations"], &[]),
+        CULL_FEWER_LEAVES => (
+            &["cull-fewer-leaves", "cullfewerleaves"],
+            &["cullleaves", "moreculling"],
+        ),
+        SODIUM_RELIEF => (&["sodium-relief", "sodium_relief"], &[]),
+        SLIPSTREAM => (&["slipstream"], &[]),
         dependencies::FABRIC_API => (&["fabric", "fabric-api", "quilted_fabric_api"], &[]),
         super::packs::IRIS => (&["iris"], &["optifabric", "oculus"]),
         "kYuIpRLv" => (&["waveycapes"], &[]),
@@ -84,6 +96,7 @@ fn supported_mods(game_version: &str) -> Vec<(&'static str, &'static str)> {
     MODS.iter()
         .copied()
         .filter(|(project, _)| *project != ENTITY_CULLING || game_version != "1.16")
+        .filter(|(project, _)| *project != SLIPSTREAM || cfg!(target_os = "macos"))
         .collect()
 }
 
@@ -2044,7 +2057,7 @@ mod tests {
         let state: State = load_json(&state_path(game)).unwrap().unwrap();
         assert_eq!(state.game_version, "1.21.1");
         sync_with_install(vanilla_target(game, "1.8.9"), true, false, &[], |_, ids| {
-            assert_eq!(ids.len(), MODS.len());
+            assert_eq!(ids.len(), supported_mods("1.8.9").len());
             assert!(
                 super::super::files::list(&mods, &ModIndex::default())
                     .unwrap()

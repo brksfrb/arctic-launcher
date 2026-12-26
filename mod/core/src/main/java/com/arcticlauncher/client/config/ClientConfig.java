@@ -450,6 +450,8 @@ public final class ClientConfig {
 	public boolean hideAdvancementToasts;
 	public boolean hideNarratorToast;
 	public boolean hideSystemToasts;
+	/** Show only the effect icon and timer in the Effects HUD widget. */
+	public boolean effectsCompact;
 	/** Fast Server Pings: parallelizes server list pings and caches results (SWR) for instant refreshes. */
 	public boolean fastServerPings = true;
 	public int heldX;

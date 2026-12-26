@@ -1092,5 +1092,7 @@
   "mods.music_next_key": "Sonraki şarkı tuşu",
   "mods.music_next_key_desc": "Sonraki şarkıya geçer.",
   "mods.music_prev_key": "Önceki şarkı tuşu",
-  "mods.music_prev_key_desc": "Önceki şarkıya döner."
+  "mods.music_prev_key_desc": "Önceki şarkıya döner.",
+  "mods.effects_compact": "Kompakt mod (simge ve süre)",
+  "mods.effects_compact_desc": "Efekt adı olmadan yalnızca iksir simgesini ve kalan süreyi gösterir."
 }

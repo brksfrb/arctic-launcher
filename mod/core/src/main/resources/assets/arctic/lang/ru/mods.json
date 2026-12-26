@@ -1092,5 +1092,7 @@
   "mods.music_next_key": "Клавиша Следующий трек",
   "mods.music_next_key_desc": "Перейти к следующей песне.",
   "mods.music_prev_key": "Клавиша Предыдущий трек",
-  "mods.music_prev_key_desc": "Вернуться к предыдущей песне."
+  "mods.music_prev_key_desc": "Вернуться к предыдущей песне.",
+  "mods.effects_compact": "Компактный режим (иконка и таймер)",
+  "mods.effects_compact_desc": "Показывать только значок эффекта и оставшееся время."
 }

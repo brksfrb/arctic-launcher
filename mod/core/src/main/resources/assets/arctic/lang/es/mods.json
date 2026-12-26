@@ -1092,5 +1092,7 @@
   "mods.music_next_key": "Tecla Siguiente canción",
   "mods.music_next_key_desc": "Salta a la siguiente canción.",
   "mods.music_prev_key": "Tecla Canción anterior",
-  "mods.music_prev_key_desc": "Vuelve a la canción anterior."
+  "mods.music_prev_key_desc": "Vuelve a la canción anterior.",
+  "mods.effects_compact": "Modo compacto (icono y tiempo)",
+  "mods.effects_compact_desc": "Muestra solo el icono de poción y el tiempo restante sin el nombre."
 }

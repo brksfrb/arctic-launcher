@@ -1092,5 +1092,7 @@
   "mods.music_next_key": "Next track key",
   "mods.music_next_key_desc": "Skip to the next song.",
   "mods.music_prev_key": "Previous track key",
-  "mods.music_prev_key_desc": "Go back to the previous song."
+  "mods.music_prev_key_desc": "Go back to the previous song.",
+  "mods.effects_compact": "Compact mode (icon & timer)",
+  "mods.effects_compact_desc": "Show only the potion icon and remaining time without the effect name."
 }

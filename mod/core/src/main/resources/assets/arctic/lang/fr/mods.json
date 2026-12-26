@@ -1092,5 +1092,7 @@
   "mods.music_next_key": "Touche Piste suivante",
   "mods.music_next_key_desc": "Passe au morceau suivant.",
   "mods.music_prev_key": "Touche Piste précédente",
-  "mods.music_prev_key_desc": "Revient au morceau précédent."
+  "mods.music_prev_key_desc": "Revient au morceau précédent.",
+  "mods.effects_compact": "Mode compact (icône et temps)",
+  "mods.effects_compact_desc": "Affiche uniquement l'icône et le temps restant sans le nom de l'effet."
 }

@@ -1092,5 +1092,7 @@
   "mods.music_next_key": "다음 곡 키",
   "mods.music_next_key_desc": "다음 곡으로 건너뜁니다.",
   "mods.music_prev_key": "이전 곡 키",
-  "mods.music_prev_key_desc": "이전 곡으로 돌아갑니다."
+  "mods.music_prev_key_desc": "이전 곡으로 돌아갑니다.",
+  "mods.effects_compact": "컴팩트 모드 (아이콘 및 시간)",
+  "mods.effects_compact_desc": "효과 이름 없이 아이콘과 남은 시간만 표시합니다."
 }

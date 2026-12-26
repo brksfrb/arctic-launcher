@@ -1092,5 +1092,7 @@
   "mods.music_next_key": "Tasto Brano successivo",
   "mods.music_next_key_desc": "Passa al brano successivo.",
   "mods.music_prev_key": "Tasto Brano precedente",
-  "mods.music_prev_key_desc": "Torna al brano precedente."
+  "mods.music_prev_key_desc": "Torna al brano precedente.",
+  "mods.effects_compact": "Modalità compatta (icona e tempo)",
+  "mods.effects_compact_desc": "Mostra solo l'icona della pozione e il tempo rimanente."
 }
