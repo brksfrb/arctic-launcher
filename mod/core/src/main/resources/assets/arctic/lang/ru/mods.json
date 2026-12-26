@@ -1105,5 +1105,15 @@
   "mods.corner_bottom_left": "Bottom Left",
   "mods.corner_bottom_right": "Bottom Right",
   "mods.watermark_dim_in_chat": "Dim in chat",
-  "mods.watermark_dim_in_chat_description": "Fade the watermark while chat is open so it doesn't cover chat messages."
+  "mods.watermark_dim_in_chat_description": "Fade the watermark while chat is open so it doesn't cover chat messages.",
+  "mods.inventory_quick_buttons": "Container quick buttons",
+  "mods.inventory_quick_buttons_desc": "Show clickable Sort, Take All, Deposit All, and Drop All buttons beside chests and inventories.",
+  "mods.inventory_quick_buttons_mp": "Allow bulk actions on multiplayer (SMP)",
+  "mods.inventory_quick_buttons_mp_desc": "Slowed to 1 click per 3 ticks. May trigger anti-cheat on PvP/minigame servers — use only on SMPs that allow inventory mods.",
+  "mods.inv_btn_sort_chest": "Sort chest",
+  "mods.inv_btn_sort_inv": "Sort inventory",
+  "mods.inv_btn_take_all": "Take all",
+  "mods.inv_btn_deposit_all": "Deposit all",
+  "mods.inv_btn_drop_chest": "Drop all from chest",
+  "mods.inv_btn_drop_inv": "Drop all from inventory"
 }

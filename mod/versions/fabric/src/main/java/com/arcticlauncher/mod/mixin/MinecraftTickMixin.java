@@ -30,6 +30,9 @@ abstract class MinecraftTickMixin {
 		com.arcticlauncher.client.feature.ArmorHider.tick(Minecraft.getInstance().player,
 				Minecraft.getInstance().player == null ? 0 : Minecraft.getInstance().player.hurtTime);
 		ArcticClient.tick(Compat.screen() != null);
+		//#if MC >= 1.14
+		com.arcticlauncher.mod.ContainerActionsOverlay.tick();
+		//#endif
 		com.arcticlauncher.mod.GlassCtm.tick();
 		com.arcticlauncher.mod.ServerMenus.tick();
 		com.arcticlauncher.mod.HitboxSync.tick();

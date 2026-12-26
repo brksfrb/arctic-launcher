@@ -767,6 +767,8 @@ final class ModCatalog {
 					f.section(Lang.t("mods.key"));
 					f.key(Lang.t("mods.sort_key"), Lang.t("mods.hover_the_chest_or_your_inventory_and_press"),
 							Form.key(() -> c.inventorySortKey, k -> c.inventorySortKey = k));
+					f.toggle(Lang.t("mods.inventory_quick_buttons"), Lang.t("mods.inventory_quick_buttons_desc"), () -> c.inventoryQuickButtons, on -> c.inventoryQuickButtons = on);
+					f.toggle(Lang.t("mods.inventory_quick_buttons_mp"), Lang.t("mods.inventory_quick_buttons_mp_desc"), () -> c.inventoryQuickButtonsMp, on -> c.inventoryQuickButtonsMp = on);
 					f.note(Lang.t("mods.like_items_are_merged_then_ordered_by_name"));
 					f.note(Lang.t("mods.in_your_inventory_only_the_27_slots_above"));
 					f.note(Lang.t("mods.it_clicks_one_slot_per_tick_like_you_would"));

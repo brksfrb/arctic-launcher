@@ -1105,5 +1105,15 @@
   "mods.corner_bottom_left": "Sol Alt",
   "mods.corner_bottom_right": "Sağ Alt",
   "mods.watermark_dim_in_chat": "Sohbette karart",
-  "mods.watermark_dim_in_chat_description": "Sohbet açıkken filigranı soldurarak sohbet mesajlarını kapatmasını önler."
+  "mods.watermark_dim_in_chat_description": "Sohbet açıkken filigranı soldurarak sohbet mesajlarını kapatmasını önler.",
+  "mods.inventory_quick_buttons": "Hızlı sandık/envanter butonları",
+  "mods.inventory_quick_buttons_desc": "Sandık ve envanter yanında tıklanabilir Sırala, Hepsini Al, Hepsini Koy ve Hepsini At butonlarını gösterir.",
+  "mods.inventory_quick_buttons_mp": "Çok oyunculuda toplu işlemlere izin ver (SMP)",
+  "mods.inventory_quick_buttons_mp_desc": "3 tick'te 1 tıklamaya yavaşlatılır. PvP sunucularında anti-hile tetikleyebilir — yalnızca izin veren SMP'lerde kullanın.",
+  "mods.inv_btn_sort_chest": "Sandığı sırala",
+  "mods.inv_btn_sort_inv": "Envanteri sırala",
+  "mods.inv_btn_take_all": "Hepsini al",
+  "mods.inv_btn_deposit_all": "Hepsini koy",
+  "mods.inv_btn_drop_chest": "Sandıktakilerin hepsini at",
+  "mods.inv_btn_drop_inv": "Envanterdekilerin hepsini at"
 }

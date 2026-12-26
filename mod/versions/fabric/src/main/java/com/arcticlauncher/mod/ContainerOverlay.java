@@ -32,6 +32,7 @@ public final class ContainerOverlay {
 		}
 		//#if MC >= 1.14
 		ContainerCounterOverlay.draw(g);
+		ContainerActionsOverlay.draw(g, mouseX, mouseY);
 		FuelHover.draw(g, mouseX, mouseY);
 		//#endif
 	}

@@ -63,6 +63,25 @@ public final class InventorySort {
 		next = 0;
 	}
 
+	/** Starts sorting an explicit slot region (triggered by the clickable Sort button). */
+	public static void startOn(int[] region, Platform platform) {
+		if (running() || region == null || region.length < 2 || platform == null || platform.cursorHolds()) {
+			return;
+		}
+		Stack[] state = new Stack[region.length];
+		for (int i = 0; i < region.length; i++) {
+			Object[] info = platform.slotInfo(region[i]);
+			state[i] = info == null ? null : new Stack((String) info[0], (String) info[1], (Integer) info[2], (Integer) info[3]);
+		}
+		List<Integer> plan = plan(state);
+		if (plan.isEmpty()) {
+			return;
+		}
+		slots = region;
+		clicks = plan;
+		next = 0;
+	}
+
 	public static boolean running() {
 		return clicks != null;
 	}

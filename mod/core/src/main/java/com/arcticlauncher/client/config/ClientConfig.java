@@ -333,6 +333,10 @@ public final class ClientConfig {
 	public boolean pickupFeed;
 	/** A key in an inventory sorts the container under the mouse. */
 	public boolean inventorySort;
+	/** Show clickable Sort / Take All / Deposit All / Drop All buttons beside chests and inventories. */
+	public boolean inventoryQuickButtons = true;
+	/** Allow bulk Take All / Deposit All / Drop All on multiplayer servers (slowed to 1 click per 3 ticks). */
+	public boolean inventoryQuickButtonsMp;
 	/** The game key name that sorts ("key.keyboard.r"). */
 	public String inventorySortKey = "key.keyboard.r";
 	/** Hide the chat lines on screen (messages still arrive, the history keeps them). */
