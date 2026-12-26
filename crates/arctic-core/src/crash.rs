@@ -5080,6 +5080,245 @@ fn startup_hang_closed_diagnosis(text: &str, summary: &str) -> Option<(Diagnosis
     ))
 }
 
+pub(crate) const LOADING_HANG_TITLE: &str =
+    "The game stopped responding while loading mods and Windows closed it";
+
+/// The game's own output as plain messages, newest last. Reads the child-output section of a
+/// report (log4j XML events or plain lines) or, without one, the whole text. XML events become
+/// `[logger] message`; the XML scaffolding and the "lines omitted" cut marker are dropped.
+fn game_output_lines(text: &str) -> Vec<String> {
+    let section = text
+        .split_once("---- child stdout/stderr ----")
+        .map_or(text, |(_, rest)| {
+            rest.split("\n---- ").next().unwrap_or(rest)
+        });
+    let mut lines = Vec::new();
+    let mut logger = String::new();
+    let mut open: Option<String> = None;
+    for raw in section.lines() {
+        let line = raw
+            .strip_prefix("[stdout] ")
+            .or_else(|| raw.strip_prefix("[stderr] "))
+            .unwrap_or(raw)
+            .trim();
+        if let Some(message) = open.as_mut() {
+            if let Some((end, _)) = line.split_once("]]>") {
+                message.push(' ');
+                message.push_str(end);
+                lines.push(open.take().unwrap_or_default());
+            } else {
+                message.push(' ');
+                message.push_str(line);
+            }
+            continue;
+        }
+        if let Some((_, rest)) = line.split_once("<log4j:Event ") {
+            logger = rest
+                .split_once("logger=\"")
+                .and_then(|(_, r)| r.split_once('"'))
+                .map_or_else(String::new, |(name, _)| name.to_owned());
+            continue;
+        }
+        if let Some((_, rest)) = line.split_once("<![CDATA[") {
+            if let Some((message, _)) = rest.split_once("]]>") {
+                lines.push(format!("[{logger}] {message}"));
+            } else {
+                open = Some(format!("[{logger}] {rest}"));
+            }
+            continue;
+        }
+        if line.is_empty() || line.starts_with("<log4j:") || line.starts_with("</log4j:") {
+            continue;
+        }
+        if line.ends_with("lines omitted]") && line.starts_with('[') {
+            continue;
+        }
+        lines.push(line.to_owned());
+    }
+    lines
+}
+
+/// The mod behind the last class named in the lines near a blocking network timeout: a jar from
+/// the report's mod list when one of the class's package names matches it, else the class itself.
+fn timeout_mod(window: &[String], text: &str) -> Option<String> {
+    static CLASS: OnceLock<Regex> = OnceLock::new();
+    let class = CLASS
+        .get_or_init(|| Regex::new(r"\b((?:[a-z][a-z0-9_]*\.){2,}[A-Z][A-Za-z0-9_$]*)").unwrap());
+    let ignored = [
+        "java.",
+        "javax.",
+        "sun.",
+        "jdk.",
+        "com.sun.",
+        "net.minecraft.",
+        "net.minecraftforge.",
+        "net.neoforged.",
+        "net.fabricmc.",
+        "cpw.",
+        "org.apache.",
+        "org.lwjgl.",
+        "org.spongepowered.",
+        "io.netty.",
+        "com.google.",
+        "com.mojang.",
+        "org.objectweb.",
+        "org.slf4j.",
+        "com.sk89q.",
+        "scala.",
+        "kotlin.",
+    ];
+    let owner = window.iter().rev().find_map(|line| {
+        class
+            .captures_iter(line)
+            .map(|c| c[1].to_owned())
+            .filter(|name| !ignored.iter().any(|prefix| name.starts_with(prefix)))
+            .last()
+    })?;
+    let squash = |s: &str| {
+        s.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_ascii_lowercase()
+    };
+    let generic = [
+        "core",
+        "common",
+        "client",
+        "server",
+        "util",
+        "utils",
+        "api",
+        "mod",
+        "mods",
+        "main",
+        "network",
+        "net",
+        "connection",
+        "proxy",
+        "handler",
+        "online",
+        "http",
+    ];
+    // Vendor first, then the mod's own package: the first one a jar name contains wins.
+    let packages: Vec<String> = owner
+        .split('.')
+        .rev()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .map(squash)
+        .filter(|p| p.len() >= 4 && !generic.contains(&p.as_str()))
+        .collect();
+    let jars = instance_jars(text);
+    let jar = packages.iter().find_map(|package| {
+        jars.iter()
+            .find(|jar| squash(jar).contains(package.as_str()))
+    });
+    Some(match jar.copied() {
+        Some(jar) => {
+            let stem = jar.rsplit_once('.').map_or(jar, |(stem, _)| stem);
+            let end = Regex::new(r"[-_+ ]+(?:v|mc)?\d")
+                .unwrap()
+                .find(stem)
+                .map_or(stem.len(), |m| m.start());
+            stem[..end].to_owned()
+        }
+        None => owner,
+    })
+}
+
+/// Windows' 0xCFFFFFFF exit while a mod loader was still loading mods and no world was joined, for
+/// launches that have no watchdog (legacy LaunchWrapper runs without the agent, so there is no
+/// freeze dump). Judged from the last lines of the game's own output.
+fn loading_hang_closed_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    if !text.contains("0xCFFFFFFF")
+        || text.contains("---- Minecraft Crash Report ----")
+        || text.contains("hs_err_pid")
+        || text.contains("A fatal error has been detected by the Java Runtime Environment")
+        || text.lines().any(|line| {
+            line.contains("[Arctic diagnostics] native fault: ") && !line.contains("no matching")
+        })
+        || [
+            "Joining world",
+            "Starting integrated minecraft server",
+            "Preparing spawn area",
+            "logged in with entity id",
+            "Stopping!",
+            "Saving worlds",
+        ]
+        .iter()
+        .any(|joined| text.contains(joined))
+    {
+        return None;
+    }
+    let output = game_output_lines(text);
+    let window = &output[output.len().saturating_sub(40)..];
+    const LOADING: [&str; 13] = [
+        "net.minecraftforge.fml.",
+        "cpw.mods.fml.",
+        "net.neoforged.fml.",
+        "net.fabricmc.loader.",
+        "LoadController",
+        "[FML]",
+        "[FML/",
+        "(FabricLoader)",
+        "Loading mods",
+        "Loading tweaker",
+        "Forge Mod Loader",
+        "preinitializeMods",
+        "Constructing mods",
+    ];
+    // The last records must be loader work.
+    let loading = window
+        .iter()
+        .rev()
+        .take(25)
+        .any(|line| LOADING.iter().any(|needle| line.contains(needle)));
+    if !loading {
+        return None;
+    }
+    let timeout_at = window.iter().rposition(|line| {
+        [
+            "Connection timed out",
+            "Connect timed out",
+            "SocketTimeoutException",
+            "UnknownHostException",
+            "ConnectException",
+        ]
+        .iter()
+        .any(|needle| line.contains(needle))
+    });
+    let mut detail = String::from(
+        "Windows closed the game because it stopped responding while it was loading mods. ",
+    );
+    let mut matched = text
+        .lines()
+        .rev()
+        .find(|line| line.contains("0xCFFFFFFF"))
+        .unwrap_or("0xCFFFFFFF")
+        .to_owned();
+    if let Some(at) = timeout_at {
+        let who = timeout_mod(&window[at.saturating_sub(30)..=at], text)
+            .or_else(|| timeout_mod(window, text));
+        match who {
+            Some(name) => detail.push_str(&format!(
+                "The last thing it did was a network connection from {name} that timed out, which is the likely stall. Remove or update {name}, or turn off its online features, if it keeps happening. "
+            )),
+            None => detail.push_str(
+                "The last thing it did was a network connection that timed out, which is the likely stall. ",
+            ),
+        }
+        matched.push('\n');
+        matched.push_str(window[at].trim());
+    }
+    detail.push_str("Wait instead of closing the game while Windows says Not Responding, because large modpacks can take a long time to load. If it keeps happening, try fewer or lighter mods.");
+    Some((
+        Diagnosis::new(LOADING_HANG_TITLE, detail, Vec::new()),
+        matched,
+    ))
+}
+
 /// A heap at 90% or more of its maximum, or a freeze with heavy GC: the matched line.
 fn memory_pressure(text: &str) -> Option<&str> {
     let heap =
@@ -5104,8 +5343,11 @@ fn memory_pressure(text: &str) -> Option<&str> {
 
 fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis, String)> {
     let text = tail_of(full_text, MAX_TEXT);
-    if !freeze_evidence(text)
-        || text.contains("---- Minecraft Crash Report ----")
+    if !freeze_evidence(text) {
+        // No watchdog ran (legacy launches have no agent): judge from the game's last output.
+        return loading_hang_closed_diagnosis(text);
+    }
+    if text.contains("---- Minecraft Crash Report ----")
         || text.contains("---- crash report ----\n")
         || text.contains("A fatal error has been detected by the Java Runtime Environment")
     {
@@ -14450,6 +14692,78 @@ mod jvm_fatal_tests {
     fn unrecovered_vulkan_failure_stays_in_first_exceptions_1219() {
         let log = "[20:41:19] [Render thread/ERROR] (Minecraft) Failed to create backend Vulkan\ncom.mojang.blaze3d.systems.BackendCreationException: VK_ERROR_INCOMPATIBLE_DRIVER\n\tat knot//com.mojang.blaze3d.vulkan.VulkanBackend.createDevice(VulkanBackend.java:118)\n";
         assert!(first_exceptions(log).contains("VK_ERROR_INCOMPATIBLE_DRIVER"));
+    }
+
+    const LEGACY_FORGE_HANG_1245: &str =
+        include_str!("../tests/fixtures/crash-1245-legacy-forge-hang.log");
+
+    #[test]
+    fn legacy_forge_loading_hang_names_the_network_timeout_1245() {
+        let (d, matched) = diagnose_match(LEGACY_FORGE_HANG_1245, None).unwrap();
+        assert_eq!(d.title, LOADING_HANG_TITLE);
+        assert_eq!(
+            d.title,
+            "The game stopped responding while loading mods and Windows closed it"
+        );
+        assert!(d.detail.contains("Wait instead of closing"), "{}", d.detail);
+        assert!(d.detail.contains("Not Responding"), "{}", d.detail);
+        assert!(d.detail.contains("fewer or lighter mods"), "{}", d.detail);
+        assert!(d.detail.contains("MoBends"), "{}", d.detail);
+        assert!(d.detail.contains("network connection"), "{}", d.detail);
+        assert!(d.detail.contains("timed out"), "{}", d.detail);
+        assert!(!d.detail.contains('\u{2014}'));
+        assert!(matched.contains("Connection timed out"), "{matched}");
+        let lines: Vec<&str> = LEGACY_FORGE_HANG_1245.lines().collect();
+        let report = Report::build(
+            "1.12.2",
+            "Forge",
+            "Game exited with code -805306369 (0xCFFFFFFF)",
+            &lines,
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(report.title, LOADING_HANG_TITLE);
+    }
+
+    #[test]
+    fn plain_latest_log_loading_hang_is_detected_1245() {
+        let log = "[14:43:00] [main/INFO] [FML]: Forge Mod Loader version 14.23.5.2859 for Minecraft 1.12.2 loading\n\
+[14:43:20] [Client thread/INFO] [FML]: Loading mods\n\
+[14:43:46] [Client thread/INFO] [STDERR]: [com.example.netmod.Updater:check:56]: java.net.SocketTimeoutException: connect timed out\n\
+(exit code -805306369 (0xCFFFFFFF))\n";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, LOADING_HANG_TITLE);
+        assert!(
+            d.detail.contains("com.example.netmod.Updater"),
+            "{}",
+            d.detail
+        );
+        // Without a timeout the headline and wait advice stay, with no network claim.
+        let quiet = log.replace("SocketTimeoutException: connect timed out", "done");
+        let d = diagnose(&quiet).unwrap();
+        assert_eq!(d.title, LOADING_HANG_TITLE);
+        assert!(!d.detail.contains("network"), "{}", d.detail);
+        assert!(d.detail.contains("Wait instead"), "{}", d.detail);
+    }
+
+    #[test]
+    fn loading_hang_needs_loading_lines_and_no_world_1245() {
+        let in_world = LEGACY_FORGE_HANG_1245.replace(
+            "SEVERE: Connection timed out: connect",
+            "SEVERE: Connection timed out: connect\n[stdout] Joining world",
+        );
+        assert_ne!(
+            diagnose(&in_world).map(|d| d.title),
+            Some(LOADING_HANG_TITLE.to_owned())
+        );
+        let menu = "[14:43:00] [Render thread/INFO] (Minecraft) Setting user: brksfrb\n[14:50:00] [Render thread/INFO] (Minecraft) Reloading ResourceManager\n(exit code -805306369 (0xCFFFFFFF))\n";
+        assert_eq!(diagnose(menu).map(|d| d.title), None);
+        let no_exit = LEGACY_FORGE_HANG_1245.replace("0xCFFFFFFF", "0x00000001");
+        assert_ne!(
+            diagnose(&no_exit).map(|d| d.title),
+            Some(LOADING_HANG_TITLE.to_owned())
+        );
     }
 
     #[test]
