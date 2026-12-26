@@ -10,7 +10,7 @@ class LoadingScreenSkipTest {
 
 	@Test
 	void stepsAsideForEveryOtherLoadingScreenMod() {
-		for (String id : new String[] {"dark-loading-screen", "fancymenu", "drippyloadingscreen", "22mod", "mod22", "bhmenu", "custom-splash-screen"}) {
+		for (String id : new String[] {"dark-loading-screen", "fancymenu", "drippyloadingscreen", "22mod", "mod22", "bhmenu", "custom-splash-screen", "rrls"}) {
 			assertTrue(GlassRenderMixinPlugin.skipsLoadingScreen(LOADING, id::equals), id);
 		}
 		assertFalse(GlassRenderMixinPlugin.skipsLoadingScreen(LOADING, id -> false));

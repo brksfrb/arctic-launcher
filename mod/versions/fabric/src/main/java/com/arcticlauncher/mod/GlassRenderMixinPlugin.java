@@ -36,7 +36,8 @@ public final class GlassRenderMixinPlugin implements IMixinConfigPlugin {
 			"drippyloadingscreen", "drippy_loading_screen",
 			"22mod", "mod22",
 			"bhmenu",
-			"custom-splash-screen", "custom_splash_screen", "customsplashscreen");
+			"custom-splash-screen", "custom_splash_screen", "customsplashscreen",
+			"rrls");
 
 	/**
 	 * BoatView360 has a required @Redirect on the same boat clamp call. Mixin lets only one redirect

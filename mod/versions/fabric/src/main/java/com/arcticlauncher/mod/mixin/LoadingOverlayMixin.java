@@ -10,6 +10,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.LoadingOverlay;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.server.packs.resources.ReloadInstance;
+import org.apache.logging.log4j.LogManager;
 //#if MC >= 1.21.11
 import net.minecraft.util.Util;
 //#else
@@ -50,6 +51,8 @@ abstract class LoadingOverlayMixin {
 	/** Decided at the first frame and kept: the setting cannot switch screens halfway. */
 	@Unique private boolean arctic$decided;
 	@Unique private LoadingRun arctic$run;
+	/** Set when drawing the menu underneath threw: it is not drawn again for this overlay. */
+	@Unique private boolean arctic$screenFailed;
 
 	@Unique
 	private boolean arctic$ours() {
@@ -89,7 +92,7 @@ abstract class LoadingOverlayMixin {
 		if (!fadeIn && sinceOut < 0L) {
 			arctic$run.clearColor();
 		}
-		if (LoadingClock.screenBelow(fadeIn, sinceIn, sinceOut)) {
+		if (!arctic$screenFailed && LoadingClock.screenBelow(fadeIn, sinceIn, sinceOut)) {
 			boolean leaving = sinceOut >= 0L;
 			arctic$screen(graphics, leaving ? 0 : mouseX, leaving ? 0 : mouseY, partial, leaving);
 			//#if MC >= 1.21.6
@@ -111,12 +114,30 @@ abstract class LoadingOverlayMixin {
 		//#endif
 	}
 
-	/** The menu underneath, as the game draws it while its own overlay fades. */
+	/**
+	 * The menu underneath, as the game draws it while its own overlay fades. Other mods' render hooks can
+	 * throw while it is drawn (for example during their own reload wait); the first failure is logged once
+	 * and the menu is not drawn again for this overlay, so the loading screen carries on and can finish.
+	 */
 	@Unique
 	//#if MC >= 1.20
 	private void arctic$screen(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial, boolean leaving) {
 	//#else
 	private void arctic$screen(com.mojang.blaze3d.vertex.PoseStack graphics, int mouseX, int mouseY, float partial, boolean leaving) {
+	//#endif
+		try {
+			arctic$screenBody(graphics, mouseX, mouseY, partial, leaving);
+		} catch (Throwable e) {
+			arctic$screenFailed = true;
+			LogManager.getLogger("Arctic").error("Drawing the menu under the loading screen failed; not drawing it again", e);
+		}
+	}
+
+	@Unique
+	//#if MC >= 1.20
+	private void arctic$screenBody(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial, boolean leaving) {
+	//#else
+	private void arctic$screenBody(com.mojang.blaze3d.vertex.PoseStack graphics, int mouseX, int mouseY, float partial, boolean leaving) {
 	//#endif
 		//#if MC >= 26.2
 		Screen screen = minecraft.gui.screen();
