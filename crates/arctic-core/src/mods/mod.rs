@@ -316,6 +316,7 @@ pub fn install_plugin(
         loaders,
         game_version,
         loader_name: runs_on,
+        loader_version: None,
     };
     let current = ModIndex::load(index)?;
     let installed = installed_projects(&current, plugins_dir);
