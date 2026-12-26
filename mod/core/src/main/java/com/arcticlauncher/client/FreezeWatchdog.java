@@ -187,6 +187,14 @@ public final class FreezeWatchdog {
 			Freeze f = begin(beat);
 			long nextWrite = beat + REWRITE_NANOS;
 			long lastSample = 0;
+			// Sample right at detection, before looking at progress(): a freeze that ends (or whose
+			// process is killed) before the loop's first sample must not be recorded with 0 samples
+			// (crash #1230). One client-thread stack only; the all-threads dump still waits 10 s.
+			long first = nanoTime();
+			lastSample = first;
+			sample(f, first - beat, 0);
+			f.end = 0;
+			write(f, false); // evidence on disk immediately, in case Windows kills the process next
 			while (true) {
 				long current = progress();
 				if (current != beat) {
