@@ -405,11 +405,17 @@ public final class LegacyHooks {
 		float pixelsPerUnit = LegacySmoothFont.badgePixels(x, y);
 		if (pixelsPerUnit <= 0) return;
 		int resolution = Badge.rasterSize(tab, pixelsPerUnit);
+		if (!tab) {
+			resolution = resolution <= 16 ? 16 : resolution <= 24 ? 24 : resolution <= 32 ? 32
+					: resolution <= 48 ? 48 : resolution <= 64 ? 64 : resolution <= 96 ? 96 : 128;
+		}
 		float side = Badge.quadSide(tab, pixelsPerUnit);
-		if (tab) y += capCenter - side / 2f;
-		if (LegacySmoothFont.snapOrigin(x, y, BADGE_SNAP)) {
-			x = BADGE_SNAP[0];
-			y = BADGE_SNAP[1];
+		if (tab) {
+			y += capCenter - side / 2f;
+			if (LegacySmoothFont.snapOrigin(x, y, BADGE_SNAP)) {
+				x = BADGE_SNAP[0];
+				y = BADGE_SNAP[1];
+			}
 		}
 		Identifier texture = LegacyTextures.badge(style, resolution, role);
 		if (texture == null) {

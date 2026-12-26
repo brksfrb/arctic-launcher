@@ -149,7 +149,6 @@
 		"NameTagTextScaleMixin",<% } %><% if (oldScaledFont) { %>
 		"ScaledFontSetMixin",
 		"BadgeQuadMixin",<% } %><% if (badgeSnap) { %>
-		"BadgeSnapMixin",
 		"BadgeFontAccess",
 		"BadgeGlyphBoundsAccess",
 		"BadgeTextureLifecycleMixin",<% } %><% if (badgeGlyphInstance) { %>

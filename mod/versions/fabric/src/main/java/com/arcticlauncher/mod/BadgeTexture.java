@@ -146,11 +146,22 @@ public final class BadgeTexture {
 		return 7f - (uniform ? 5f : 7f) / 2f;
 	}
 
+	private static int nametagBucket(int px) {
+		if (px <= 16) return 16;
+		if (px <= 24) return 24;
+		if (px <= 32) return 32;
+		if (px <= 48) return 48;
+		if (px <= 64) return 64;
+		if (px <= 96) return 96;
+		return 128;
+	}
+
 	public static BakedGlyph quad(int slot) {
 		boolean tab = tab(slot);
 		float pixelsPerUnit = TextDrawScale.framebufferPixels();
 		if (pixelsPerUnit <= 0) pixelsPerUnit = (float) Minecraft.getInstance().getWindow().getGuiScale();
 		int resolution = Badge.rasterSize(tab, pixelsPerUnit);
+		if (!tab) resolution = nametagBucket(resolution);
 		float side = Badge.quadSide(tab, pixelsPerUnit);
 		int style = slot / PLACEMENTS / Badge.ROLES.length;
 		int role = slot / PLACEMENTS % Badge.ROLES.length;
