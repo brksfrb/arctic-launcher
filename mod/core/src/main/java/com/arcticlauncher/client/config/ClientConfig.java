@@ -501,7 +501,9 @@ public final class ClientConfig {
 	public boolean hideChestplate = true;
 	public boolean hideLeggings = true;
 	public boolean hideBoots = true;
-	public boolean showArmorWhenHit = true;
+	public boolean showArmorWhenHit;
+	/** Set once the player explicitly toggles showArmorWhenHit (or after the default-off migration). */
+	public boolean showArmorWhenHitChosen;
 	public double showArmorSeconds = 2.0;
 	/** Glint Colorizer: the enchant shimmer color (0 = the game's purple). */
 	public int glintColor;
@@ -638,6 +640,10 @@ public final class ClientConfig {
 	}
 
 	private void fillDefaults() {
+		if (!showArmorWhenHitChosen) {
+			showArmorWhenHit = false;
+			showArmorWhenHitChosen = true;
+		}
 		if (titlePanorama == null) {
 			titlePanorama = "";
 		}
