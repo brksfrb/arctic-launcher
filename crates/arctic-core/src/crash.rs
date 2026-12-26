@@ -1392,6 +1392,7 @@ fn also_update(text: &str, updates: &[(String, String)], skip: Option<&str>) -> 
 fn update_hint(text: &str) -> Option<String> {
     let updates: Vec<String> = resolver_updates(text)
         .into_iter()
+        .filter(|(id, version)| !is_not_an_upgrade(text, id, version))
         .map(|(id, version)| format!("update {id} to {version}"))
         .collect();
     (!updates.is_empty()).then(|| updates.join(", "))
@@ -11259,6 +11260,44 @@ Incompatible mods found!
                 "betterend needs bclib (version [3.0.x]), which isn't installed."
             );
         }
+    }
+
+    #[test]
+    fn update_hint_skips_downgrades_but_keeps_upgrades() {
+        let fix = "  Fix: add [], remove [], replace [[fabric-language-kotlin 1.14.4+kotlin.2.5.0] -> add:fabric-language-kotlin 1.13.2+kotlin.2.1.20 ([[1.13.2+kotlin.2.1.20,inf)])]";
+        let too_old = format!(
+            "  - Mod 'Example' (example) 1.0 requires version 0.8.12 or later of mod 'Sodium' (sodium), but only the wrong version is present: 0.6.13!\n{fix}"
+        );
+        let together = format!(
+            "  - Mod 'Example' (example) 1.0 is incompatible with any version of mod 'Sodium' (sodium), but a matching version is present\n{fix}"
+        );
+        assert_eq!(update_hint(&too_old), None);
+        let d = diagnose(&too_old).unwrap();
+        assert_eq!(d.title, "Sodium is too old for Example");
+        assert!(!d.detail.contains("1.13.2"), "{}", d.detail);
+        assert!(!d.detail.contains("Fabric Loader suggests"), "{}", d.detail);
+        let d = diagnose(&together).unwrap();
+        assert_eq!(d.title, "Example and Sodium don't work together");
+        assert!(!d.detail.contains("1.13.2"), "{}", d.detail);
+        assert!(!d.detail.contains("Fabric Loader suggests"), "{}", d.detail);
+        // A genuine upgrade next to the downgrade is still shown, alone.
+        let upgrade = "[[sodium 0.6.13+mc1.21.1] -> add:sodium 0.8.12 ([[0.8.12,inf)])]";
+        let both = format!("{too_old}\n{upgrade}");
+        assert_eq!(
+            update_hint(&both).as_deref(),
+            Some("update sodium to 0.8.12")
+        );
+        let d = diagnose(&both).unwrap();
+        assert!(
+            d.detail
+                .contains("Fabric Loader suggests: update sodium to 0.8.12.")
+        );
+        assert!(!d.detail.contains("1.13.2"), "{}", d.detail);
+        let d = diagnose(&format!("{together}\n{upgrade}")).unwrap();
+        assert!(
+            d.detail
+                .contains("Fabric Loader suggests: update sodium to 0.8.12.")
+        );
     }
 
     #[test]
