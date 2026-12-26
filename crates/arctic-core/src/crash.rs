@@ -2320,6 +2320,43 @@ fn forge_language_provider_diagnosis(text: &str) -> Option<(Diagnosis, String)> 
     ))
 }
 
+pub(crate) const IRIS_NEEDS_SODIUM_TITLE: &str = "Iris needs Sodium, which is missing";
+
+/// Iris is loaded but Sodium is not (crash #1241): a class of `net.caffeinemc.mods.sodium` can't
+/// be found, either in a `NoClassDefFoundError`/`ClassNotFoundException` stack or in Iris's own
+/// "mixin target ... was not found ... from mod iris" lines. Warning lines about other mods
+/// don't count.
+pub(crate) fn iris_without_sodium_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    let text = tail_of(text, MAX_TEXT);
+    let missing_class = |line: &str| {
+        (line.contains("NoClassDefFoundError") || line.contains("ClassNotFoundException"))
+            && (line.contains("net/caffeinemc/mods/sodium/")
+                || line.contains("net.caffeinemc.mods.sodium."))
+    };
+    // The error line itself, not the "Error loading class" warnings (those name any mod's target).
+    let evidence = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !warning_log_line(line) && missing_class(line))?;
+    let iris_loaded = text.lines().any(|line| {
+        line.contains("from mod iris")
+            || line.contains("net.irisshaders.iris.")
+            || line.contains("$iris$")
+            || line.trim_start().starts_with("iris-")
+    });
+    if !iris_loaded {
+        return None;
+    }
+    Some((
+        Diagnosis::new(
+            IRIS_NEEDS_SODIUM_TITLE,
+            "Iris can't run without Sodium, and Sodium isn't in this instance (or is switched off). Add Sodium for your loader and Minecraft version, or remove Iris.",
+            vec!["iris".to_owned(), "sodium".to_owned()],
+        ),
+        head_of(evidence, 2048).to_owned(),
+    ))
+}
+
 /// Forge can already have rejected the mod list before the client throws its fatal exception.
 pub(crate) fn forge_dependency_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     const MANDATORY: &str = "Missing or unsupported mandatory dependencies";
@@ -3568,6 +3605,9 @@ fn diagnose_rules(
     }
     if let Some(dependency) = forge_dependency_diagnosis(text) {
         return Some(dependency);
+    }
+    if let Some(missing) = iris_without_sodium_diagnosis(text) {
+        return Some(missing);
     }
     if let Some(damaged) = fabric_cache_diagnosis(tail_of(text, MAX_TEXT)) {
         return Some(damaged);
@@ -5811,6 +5851,7 @@ impl Report {
             .filter(|(d, _)| {
                 d.title == crate::crash_suspect::UNASSIGNED_ENTITY_TITLE
                     || d.title == crate::crash_suspect::THREADING_TITLE
+                    || d.title == IRIS_NEEDS_SODIUM_TITLE
                     || (d.title.ends_with(crate::crash_conflicts::CONFIG_CORRUPT)
                         && !title.ends_with(crate::crash_conflicts::CONFIG_CORRUPT))
             })
@@ -14156,5 +14197,45 @@ mod jvm_fatal_tests {
     fn modmenu_badoptimizations_error_is_never_the_first_error_1219() {
         let log = "[20:42:40] [Render thread/ERROR] (FabricLoader/ModMenu) badoptimizations provides a broken implementation of ModMenuApi\njava.lang.NoClassDefFoundError: net/minecraft/class_437\n\tat knot//example.Foo.bar(Foo.java:1)\n";
         assert_eq!(first_java_error(log, None), None);
+    }
+
+    const REPORT_1241: &str = include_str!("../tests/fixtures/crash-1241-iris-without-sodium.log");
+
+    #[test]
+    fn report_1241_says_iris_needs_sodium() {
+        for text in [REPORT_1241.to_owned(), REPORT_1241.replace('\n', "\r\n")] {
+            let d = diagnose(&text).unwrap();
+            assert_eq!(d.title, IRIS_NEEDS_SODIUM_TITLE);
+            assert_eq!(d.mods, ["iris", "sodium"]);
+            assert!(d.detail.contains("Add Sodium"), "{}", d.detail);
+            assert!(d.detail.contains("remove Iris"), "{}", d.detail);
+            assert!(!d.title.contains('\u{2014}') && !d.detail.contains('\u{2014}'));
+        }
+        let lines: Vec<&str> = REPORT_1241.lines().collect();
+        let upload = Report::build(
+            "1.21.1",
+            "NeoForge",
+            "Iris crashed the game",
+            &lines,
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(upload.title, IRIS_NEEDS_SODIUM_TITLE);
+    }
+
+    #[test]
+    fn iris_needs_sodium_needs_both_a_missing_sodium_class_and_iris() {
+        let error = "Caused by: java.lang.NoClassDefFoundError: net/caffeinemc/mods/sodium/api/vertex/serializer/VertexSerializer\n";
+        // Sodium's class missing, but Iris isn't there: some other mod's problem.
+        assert_eq!(iris_without_sodium_diagnosis(error), None);
+        // Only the warnings of Iris's own mixins: the game may well have started.
+        let warnings = "[18:49:07] [main/WARN]: Error loading class: net/caffeinemc/mods/sodium/client/render/SodiumWorldRenderer (java.lang.ClassNotFoundException: net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer)\n[18:49:07] [main/WARN]: @Mixin target net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer was not found mixins.iris.compat.sodium.json:MixinSodiumWorldRenderer from mod iris\n";
+        assert_eq!(iris_without_sodium_diagnosis(warnings), None);
+        let both = format!("{warnings}{error}");
+        assert_eq!(
+            iris_without_sodium_diagnosis(&both).unwrap().0.title,
+            IRIS_NEEDS_SODIUM_TITLE
+        );
     }
 }

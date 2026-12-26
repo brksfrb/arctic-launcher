@@ -912,13 +912,26 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                         &crate::mods::index_path(&dir),
                         progress,
                     ) {
-                        Ok(_) => {
-                            if crate::mods::iris_auto::shader_loader_installed(game_dir) {
-                                crate::mods::iris_auto::mark_auto_enable_done(&dir);
+                        Ok(added) => {
+                            // Never leave Iris/Oculus in without the renderer it needs.
+                            match crate::mods::iris_auto::settle_after_install(
+                                kind, game_dir, &dir, &added,
+                            ) {
+                                Ok(()) => {
+                                    if crate::mods::iris_auto::shader_loader_installed(game_dir) {
+                                        crate::mods::iris_auto::mark_auto_enable_done(&dir);
+                                    }
+                                }
+                                Err(why) => {
+                                    log::warn!("shader support not added: {why}");
+                                    progress(ProgressInfo::stage(&format!(
+                                        "Shader support not added: {why}."
+                                    )));
+                                }
                             }
                         }
                         Err(e) => {
-                            log::warn!("shader support for {} not added: {e}", vanilla.id)
+                            log::warn!("shader support not added for {}: {e}", vanilla.id)
                         }
                     }
                 }

@@ -60,6 +60,47 @@ fn is_shader_loader_jar(name: &str) -> bool {
     })
 }
 
+/// The mod ids of which one has to be an enabled jar in `mods/` for the shader loader to start:
+/// Iris on NeoForge needs Sodium; Oculus on Forge needs Embeddium (Rubidium for old builds).
+pub fn required_renderer(kind: LoaderKind) -> &'static [&'static str] {
+    match kind {
+        LoaderKind::NeoForge => &["sodium"],
+        _ => &["embeddium", "rubidium"],
+    }
+}
+
+/// After the launcher added the shader loader on Forge/NeoForge: make sure what it needs is
+/// really there (crash #1241: Iris went in without Sodium and the game died at start).
+/// `installed` is what the install returned. If the renderer is missing, the shader loader jars
+/// it just added are moved to the instance's backup folder and the reason is returned; the
+/// caller must not remember the switch as done then.
+pub fn settle_after_install(
+    kind: LoaderKind,
+    game_dir: &Path,
+    instance_dir: &Path,
+    installed: &[crate::mods::InstalledMod],
+) -> Result<(), String> {
+    let mods_dir = game_dir.join("mods");
+    let needs = required_renderer(kind);
+    if super::needs::any_provided(&mods_dir, needs) {
+        return Ok(());
+    }
+    let added: Vec<String> = installed
+        .iter()
+        .filter(|m| is_shader_loader_jar(&m.file_name.to_ascii_lowercase()))
+        .map(|m| m.file_name.clone())
+        .collect();
+    let removed = super::duplicates::remove_named(
+        &mods_dir,
+        &super::duplicates::backup_root(instance_dir),
+        &added,
+    );
+    if let Err(e) = removed.forget_in(&super::index_path(instance_dir), &mods_dir) {
+        log::warn!("mod index after taking the shader loader out: {e}");
+    }
+    Err(format!("{} missing or incompatible", needs[0]))
+}
+
 /// Marker in the instance's folder: the launch already switched shaders on once for this
 /// instance. A player who later turns shaders off (`arctic instances … --shaders off`) with
 /// packs still in the folder isn't overruled at every start.
@@ -115,6 +156,86 @@ pub fn wanted(instance: &Instance, game_version: &str, game_dir: &Path) -> bool 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tracked(file: &str) -> crate::mods::InstalledMod {
+        crate::mods::InstalledMod {
+            project_id: "iris".into(),
+            version_id: "v".into(),
+            title: "Iris".into(),
+            version_number: "1".into(),
+            file_name: file.into(),
+            icon_url: None,
+            dependency: false,
+        }
+    }
+
+    fn mods_toml_jar(path: &Path, id: &str) {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        zip.start_file(
+            "META-INF/neoforge.mods.toml",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        write!(zip, "[[mods]]\nmodId = \"{id}\"\n").unwrap();
+        zip.finish().unwrap();
+    }
+
+    /// Crash #1241: Iris in, Sodium not. The jar the launcher added goes to the backup folder and
+    /// the switch isn't remembered as done.
+    #[test]
+    fn iris_without_sodium_is_taken_out_again_and_not_marked_done() {
+        let instance = tempfile::tempdir().unwrap();
+        let mods = instance.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        mods_toml_jar(&mods.join("iris-neoforge-1.8.14.jar"), "iris");
+        mods_toml_jar(&mods.join("create.jar"), "create");
+        let why = settle_after_install(
+            LoaderKind::NeoForge,
+            instance.path(),
+            instance.path(),
+            &[tracked("iris-neoforge-1.8.14.jar")],
+        )
+        .unwrap_err();
+        assert_eq!(why, "sodium missing or incompatible");
+        assert!(!mods.join("iris-neoforge-1.8.14.jar").exists());
+        assert!(mods.join("create.jar").exists());
+        assert!(!shader_loader_installed(instance.path()));
+        assert!(!auto_enable_done(instance.path()));
+        let backed_up = crate::mods::duplicates::backup_root(instance.path());
+        assert!(backed_up.is_dir());
+    }
+
+    #[test]
+    fn iris_with_an_enabled_sodium_stays_and_a_disabled_one_does_not_count() {
+        let instance = tempfile::tempdir().unwrap();
+        let mods = instance.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        mods_toml_jar(&mods.join("iris-neoforge-1.8.14.jar"), "iris");
+        mods_toml_jar(&mods.join("sodium.jar.disabled"), "sodium");
+        let installed = [tracked("iris-neoforge-1.8.14.jar")];
+        assert!(
+            settle_after_install(
+                LoaderKind::NeoForge,
+                instance.path(),
+                instance.path(),
+                &installed
+            )
+            .is_err()
+        );
+        mods_toml_jar(&mods.join("iris-neoforge-1.8.14.jar"), "iris");
+        mods_toml_jar(&mods.join("renderer.jar"), "sodium");
+        assert!(
+            settle_after_install(
+                LoaderKind::NeoForge,
+                instance.path(),
+                instance.path(),
+                &installed
+            )
+            .is_ok()
+        );
+        assert!(mods.join("iris-neoforge-1.8.14.jar").exists());
+    }
 
     fn game_with_pack(kind: &str) -> tempfile::TempDir {
         let game = tempfile::tempdir().unwrap();
