@@ -200,7 +200,7 @@ fn run_relay_loop(
                 Ok(_) => {
                     let trimmed = line.trim();
                     if let Some(id_str) = trimmed.strip_prefix("DIAL ") {
-                        let stream_id = id_str.trim().to_owned();
+                        let stream_id = id_str.split_whitespace().next().unwrap_or("").to_owned();
                         let r_addr = sock_addr;
                         let local_port = req.local_port;
                         let _ = std::thread::Builder::new()
