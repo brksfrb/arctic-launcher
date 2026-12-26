@@ -44,10 +44,15 @@ public final class Watermark extends HudWidget {
 		return size() / 16f;
 	}
 
+	private static boolean dimmed(boolean preview, ClientConfig c) {
+		return !preview && c != null && c.watermarkDimInChat
+				&& com.arcticlauncher.client.feature.NowPlaying.chatHoverActive;
+	}
+
 	@Override
 	public Object content(boolean preview) {
 		ClientConfig c = config();
-		return c == null ? null : c.watermarkCorner + "/" + c.watermarkSize + "/" + c.watermarkOpacity + "/" + label() + "/" + c.watermarkColor;
+		return c == null ? null : c.watermarkCorner + "/" + c.watermarkSize + "/" + c.watermarkOpacity + "/" + label() + "/" + c.watermarkColor + "/" + dimmed(preview, c);
 	}
 
 	@Override
@@ -96,25 +101,23 @@ public final class Watermark extends HudWidget {
 		ClientConfig c = config();
 		int level = c == null ? 1 : Math.max(0, Math.min(2, c.watermarkOpacity));
 		int size = size();
-		boolean dim = !preview && c != null && c.watermarkDimInChat
-				&& com.arcticlauncher.client.feature.NowPlaying.chatHoverActive;
-		float prevOp = dim ? g.opacity(0.20f) : -1f;
-		try {
+		boolean dim = dimmed(preview, c);
+		float dimMul = dim ? 0.16f : 1f;
+		if (dim) {
+			g.textureTinted("asset:watermark-" + (level + 1), 0, 0, size, size, 0, 0, 64, 64, 64, 64,
+					com.arcticlauncher.client.gfx.Draw.alpha(0xFFFFFFFF, dimMul));
+		} else {
 			g.texture("asset:watermark-" + (level + 1), 0, 0, size, size, 0, 0, 64, 64, 64, 64);
-			String label = label();
-			if (!label.isEmpty()) {
-				float scale = textScale();
-				int color = com.arcticlauncher.client.gfx.Draw.alpha(c.watermarkColor | 0xFF000000, 0.35f + 0.25f * level);
-				g.push();
-				g.translate(size + GAP, (size - 8 * scale) / 2f);
-				g.scale(scale);
-				g.text(label, 0, 0, color, false);
-				g.pop();
-			}
-		} finally {
-			if (prevOp >= 0f) {
-				g.opacity(prevOp);
-			}
+		}
+		String label = label();
+		if (!label.isEmpty()) {
+			float scale = textScale();
+			int color = com.arcticlauncher.client.gfx.Draw.alpha(c.watermarkColor | 0xFF000000, (0.35f + 0.25f * level) * dimMul);
+			g.push();
+			g.translate(size + GAP, (size - 8 * scale) / 2f);
+			g.scale(scale);
+			g.text(label, 0, 0, color, false);
+			g.pop();
 		}
 	}
 }
