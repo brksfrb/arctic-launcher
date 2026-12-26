@@ -217,7 +217,8 @@ impl ArcticApp {
         let p = self.palette();
         let moving = matches!(dialog, Dialog::Moving { .. });
         let from = self.dirs.root().to_path_buf();
-        let game_running = self.runs.any_active();
+        // A local server writes to the data folder like a game does.
+        let game_running = self.runs.any_active() || arctic_core::self_host::any_active();
         let default = location::default_root().ok();
         let mut next: Option<Option<Dialog>> = None;
         let modal = Modal::new(Id::new("storage_dialog"))

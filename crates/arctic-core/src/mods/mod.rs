@@ -294,6 +294,38 @@ pub fn install(
     )
 }
 
+/// Install the newest version of a server plugin that runs on one of `loaders` ("paper", "spigot"…),
+/// with its required dependencies, into `plugins_dir`. An older version of it is replaced. `runs_on`
+/// names the server in messages. Mod metadata checks don't apply to plugins.
+pub fn install_plugin(
+    project_id: &str,
+    game_version: &str,
+    loaders: &[&str],
+    runs_on: &str,
+    plugins_dir: &Path,
+    index: &Path,
+    progress: Progress,
+) -> Result<Vec<InstalledMod>> {
+    progress(ProgressInfo::stage("Resolving dependencies"));
+    let target = Target {
+        loaders,
+        game_version,
+        loader_name: runs_on,
+    };
+    let current = ModIndex::load(index)?;
+    let installed = installed_projects(&current, plugins_dir);
+    let source = resolve::Modrinth {
+        loaders,
+        game_version,
+    };
+    let plan = resolve::resolve(project_id, target, &installed, &source)?;
+    let (plugins, jobs) = prepare(&plan, plugins_dir)?;
+    let plugins = with_project_info(plugins);
+    download_all("Downloading plugins", jobs, progress)?;
+    record(&current, &plugins, plugins_dir)?.save(index)?;
+    Ok(plugins)
+}
+
 /// Install this exact mod version, retaining normal dependency resolution and replacement.
 /// Incompatible roots are rejected before downloading anything.
 pub fn install_version(

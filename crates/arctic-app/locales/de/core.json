@@ -1,0 +1,10 @@
+{
+  "core.Backing up the world": "Welt wird gesichert",
+  "core.Downloading plugins": "Plugins werden heruntergeladen",
+  "core.Downloading the server": "Server wird heruntergeladen",
+  "core.Installing from Modrinth": "Wird von Modrinth installiert",
+  "core.Java runtime": "Java wird installiert",
+  "core.Looking up the server version": "Serverversion wird gesucht",
+  "core.Preparing the server": "Server wird vorbereitet",
+  "core.Restoring the backup": "Backup wird wiederhergestellt"
+}

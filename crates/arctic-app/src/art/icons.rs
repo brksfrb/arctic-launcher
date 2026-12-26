@@ -40,6 +40,8 @@ pub enum Icon {
     Share,
     /// Arrow down into a tray.
     Import,
+    /// Two stacked machines (local servers).
+    Server,
     /// A block seen from a corner (Bedrock Edition).
     Cube,
     /// Closed padlock.
@@ -331,6 +333,15 @@ pub fn draw(painter: &Painter, icon: Icon, rect: Rect, color: Color32) {
         Icon::Stop => {
             let r = Rect::from_center_size(c, vec2(1.1, 1.1) * s);
             painter.rect_filled(r, 2.0, color);
+        }
+        Icon::Server => {
+            for y in [-0.4, 0.4] {
+                let at = c + vec2(0.0, y) * s;
+                let body = Rect::from_center_size(at, vec2(1.5, 0.6) * s);
+                painter.rect_stroke(body, s * 0.16, stroke, eframe::egui::StrokeKind::Middle);
+                painter.circle_filled(at + vec2(-0.48, 0.0) * s, s * 0.09, color);
+                line(vec2(0.12, y), vec2(0.5, y));
+            }
         }
         Icon::Cube => {
             let (top, left, right) = (vec2(0.0, -0.8), vec2(-0.72, -0.4), vec2(0.72, -0.4));

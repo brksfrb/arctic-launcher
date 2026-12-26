@@ -1,0 +1,10 @@
+{
+  "core.Backing up the world": "正在备份世界",
+  "core.Downloading plugins": "正在下载插件",
+  "core.Downloading the server": "正在下载服务端",
+  "core.Installing from Modrinth": "正在从 Modrinth 安装",
+  "core.Java runtime": "正在安装 Java",
+  "core.Looking up the server version": "正在查找服务端版本",
+  "core.Preparing the server": "正在准备服务器",
+  "core.Restoring the backup": "正在恢复备份"
+}

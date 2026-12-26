@@ -1,0 +1,10 @@
+{
+  "core.Backing up the world": "Dünya yedekleniyor",
+  "core.Downloading plugins": "Eklentiler indiriliyor",
+  "core.Downloading the server": "Sunucu indiriliyor",
+  "core.Installing from Modrinth": "Modrinth'ten yükleniyor",
+  "core.Java runtime": "Java yükleniyor",
+  "core.Looking up the server version": "Sunucu sürümü aranıyor",
+  "core.Preparing the server": "Sunucu hazırlanıyor",
+  "core.Restoring the backup": "Yedek geri yükleniyor"
+}

@@ -8,6 +8,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -22,6 +23,14 @@ pub enum Claim {
     Primary(Receiver<Vec<String>>),
     /// Another launcher took over; this process should exit.
     Forwarded,
+}
+
+static LEAVING: AtomicBool = AtomicBool::new(false);
+
+/// This launcher is closing, which may take a while (local servers save first): from here on
+/// another start opens a launcher of its own instead of waking this one.
+pub fn leave() {
+    LEAVING.store(true, Ordering::Relaxed);
 }
 
 type Wake = Box<dyn Fn() + Send + Sync>;
@@ -105,6 +114,9 @@ fn listen(listener: TcpListener, token: &str, tx: &mpsc::Sender<Vec<String>>) {
             continue;
         };
         if message["token"].as_str() != Some(token) {
+            continue;
+        }
+        if LEAVING.load(Ordering::Relaxed) {
             continue;
         }
         let args = message["args"]

@@ -90,6 +90,7 @@
   "nav.send_report": "レポートを送信",
   "nav.sending": "送信中…",
   "nav.sent_thank_you": "送信しました。ありがとう",
+  "nav.servers": "サーバー",
   "nav.settings": "設定",
   "nav.shaders_find_and_enable_them_in_packs": "シェーダー: 「パックとシェーダー」で探して有効にできます。",
   "nav.shaders_turn_on_iris_in_an_instances": "シェーダー: インスタンスの設定でIrisをオンにしてください。",

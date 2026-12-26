@@ -25,12 +25,20 @@ pub fn quitting() -> bool {
 /// stuck shutting something down), exit anyway after this long.
 const QUIT_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// Longer than `Host::shutdown` ever takes.
+const SERVER_GRACE: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Let the next close request really quit instead of hiding, and make sure the process ends
 /// even if closing hangs (a restart into an update must not leave a frozen old window behind).
 pub fn set_quitting() {
     if !QUITTING.swap(true, Ordering::Relaxed) {
         std::thread::spawn(|| {
             std::thread::sleep(QUIT_GRACE);
+            // Local servers are saving their worlds (`Host::shutdown` limits how long that takes).
+            let started = std::time::Instant::now();
+            while arctic_core::self_host::any_active() && started.elapsed() < SERVER_GRACE {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
             std::process::exit(0);
         });
     }

@@ -42,6 +42,7 @@ pub mod proxy;
 pub mod replays;
 pub mod screenshots;
 pub mod secret;
+pub mod self_host;
 pub mod servers;
 pub mod settings;
 pub mod shared;

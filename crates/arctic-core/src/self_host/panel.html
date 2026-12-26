@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Arctic Servers</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke='%237dd3fc' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M8 1v14M2 4.5l12 7M14 4.5l-12 7'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#0b1320;--nav:#0e1828;--card:#121e31;--raised:#1a2942;--line:#22334f;--text:#e8f1fb;--muted:#93a8c4;
+--accent:#7dd3fc;--deep:#38bdf8;--on:#0b1320;--good:#4ade80;--warn:#fbbf24;--bad:#fb7185;--mono:ui-monospace,"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(1100px 520px at 75% -12%,#17375a 0,transparent 68%),var(--bg);color:var(--text);
+font:14px/1.5 "Segoe UI",system-ui,-apple-system,"Noto Sans",sans-serif;display:grid;grid-template-columns:248px minmax(0,1fr)}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a{color:var(--accent)}
+h1,h2,h3{margin:0;line-height:1.25}
+nav{background:var(--nav);border-right:1px solid var(--line);padding:18px 12px;display:flex;flex-direction:column;gap:4px;min-height:0}
+.brand{display:flex;gap:10px;align-items:center;font-weight:650;font-size:16px;padding:0 8px 14px}
+.brand svg{width:22px;height:22px;stroke:var(--accent);stroke-width:1.6;stroke-linecap:round;fill:none}
+#list{overflow:auto;display:flex;flex-direction:column;gap:4px;flex:1;min-height:0}
+.server{display:flex;gap:10px;align-items:center;text-align:left;border:0;background:none;border-radius:10px;padding:9px 10px;cursor:pointer;width:100%}
+.server:hover{background:var(--raised)}
+.server[aria-current=true]{background:#1c3350}
+.server b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.server span span{color:var(--muted);font-size:12px}
+.server>span:last-child{min-width:0}
+.dot{width:9px;height:9px;border-radius:50%;background:#53657f;flex:none}
+.running{background:var(--good);box-shadow:0 0 8px #4ade8088}
+.starting,.stopping{background:var(--warn)}
+.flash{color:var(--muted);font-size:12px;text-decoration:none;padding:10px 8px 0}
+.flash:hover{color:var(--accent)}
+main{overflow:auto;padding:26px 30px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.top{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;justify-content:space-between}
+.title{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.title h1{font-size:25px;overflow-wrap:anywhere}
+.badge{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:2px 11px;font-size:12px;color:var(--muted);display:inline-flex;gap:7px;align-items:center}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{border:1px solid var(--line);background:var(--raised);border-radius:9px;padding:7px 14px;cursor:pointer;font-weight:550}
+.btn:hover:not(:disabled){border-color:var(--accent)}
+.btn:disabled{opacity:.42;cursor:default}
+.primary{background:var(--deep);border-color:var(--deep);color:var(--on)}
+.primary:hover:not(:disabled){background:var(--accent)}
+.danger:not(:disabled){color:var(--bad)}
+.danger:hover:not(:disabled){border-color:var(--bad)}
+.card{background:#121e31e6;border:1px solid var(--line);border-radius:13px;padding:16px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.stat small,.label{color:var(--muted);font-size:12px}
+.stat div{font-size:21px;font-weight:620;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stat .copy{font-size:15px;background:none;border:0;padding:4px 0;cursor:pointer;color:var(--accent);font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;display:block}
+.meter{height:4px;border-radius:9px;background:var(--line);margin-top:8px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--deep);transition:width .4s}
+.note{border-radius:10px;padding:9px 13px;background:#2b2440;border:1px solid #5b3a52;color:#ffc2cc;overflow-wrap:anywhere}
+.work{background:#13294a;border-color:#24507f;color:#bfe4ff}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{border:0;background:none;padding:9px 13px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+.tabs button:hover{color:var(--text)}
+.tabs button[aria-selected=true]{color:var(--accent);border-color:var(--accent)}
+.console{display:flex;flex-direction:column;padding:0;overflow:hidden;height:max(340px,calc(100vh - 312px))}
+#log{flex:1;overflow:auto;padding:13px 16px;font:12.5px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;background:#080e18}
+#log div{min-height:1.55em}
+.cmd{display:flex;border-top:1px solid var(--line);align-items:center;padding-left:15px;color:var(--accent);font-family:var(--mono)}
+.cmd input[type=text]{flex:1;border:0;background:none;padding:12px 10px;outline:0;color:var(--text);min-width:0}
+.item{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.item:first-child{border-top:0}
+.item>div{flex:1;min-width:0}
+.item b{display:block;font-weight:600;overflow-wrap:anywhere}
+.item small{color:var(--muted);overflow-wrap:anywhere}
+.off b{color:var(--muted)}
+.drop{border:1.5px dashed #345;border-radius:12px;padding:20px;text-align:center;color:var(--muted);cursor:pointer;width:100%;background:none}
+.drop:hover,.over{border-color:var(--accent);color:var(--text);background:#17375a55}
+.switch{appearance:none;width:42px;height:24px;border-radius:99px;background:var(--raised);border:1px solid var(--line);position:relative;cursor:pointer;flex:none;margin:0}
+.switch:before{content:"";position:absolute;width:16px;height:16px;border-radius:50%;background:var(--muted);top:3px;left:3px;transition:.15s}
+.switch:checked{background:var(--deep)}
+.switch:checked:before{left:21px;background:var(--on)}
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px 18px}
+.field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.field.check{flex-direction:row;align-items:center;justify-content:space-between}
+.wide{grid-column:1/-1}
+input[type=text],input[type=number],input[type=search],select,textarea{width:100%;background:#0c1626;border:1px solid var(--line);border-radius:9px;padding:8px 11px}
+input[type=range]{accent-color:var(--deep);width:100%}
+select option{background:#0c1626}
+textarea{font:12.5px/1.6 var(--mono);min-height:400px;resize:vertical}
+.warn{color:var(--warn);font-size:12.5px}
+.muted{color:var(--muted)}
+.stack{display:flex;flex-direction:column;gap:12px}
+.between{justify-content:space-between}
+.empty{text-align:center;padding:60px 16px;color:var(--muted)}
+.empty h2{color:var(--text);margin-bottom:6px}
+dialog{border:1px solid var(--line);border-radius:15px;background:#101b2d;color:var(--text);padding:22px;width:min(500px,calc(100vw - 32px))}
+dialog::backdrop{background:#050a12b8}
+dialog h2{margin-bottom:14px;font-size:20px}
+.choices{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.choices button{border:1px solid var(--line);border-radius:10px;background:#0c1626;padding:9px 4px;cursor:pointer}
+.choices button[aria-pressed=true]{border-color:var(--accent);background:#17375a}
+#toasts{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;max-width:min(380px,calc(100vw - 40px));z-index:9}
+.toast{background:var(--raised);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:10px;padding:10px 14px;box-shadow:0 8px 24px #0008;overflow-wrap:anywhere}
+.toast.err{border-left-color:var(--bad)}
+@media(max-width:820px){body{display:block;overflow:auto}nav{border-right:0;border-bottom:1px solid var(--line)}#list{flex-direction:row;overflow:auto}
+.server{width:auto;min-width:160px}main{padding:18px 14px}.stats{grid-template-columns:1fr 1fr}.choices{grid-template-columns:1fr 1fr}.flash{padding-top:4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<nav>
+<div class="brand"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1v14M2 4.5l12 7M14 4.5l-12 7"/></svg><span id="brand">Arctic</span></div>
+<div id="list"></div>
+<button class="btn" id="new" hidden></button>
+<a class="flash" id="flash" href="https://flashhosting.net" target="_blank" rel="noopener noreferrer"></a>
+</nav>
+<main id="main"></main>
+<div id="toasts" role="status" aria-live="polite"></div>
+<script>
+"use strict";
+// ---------------------------------------------------------------- access
+const params = new URLSearchParams(location.search);
+if (params.has("token")) {
+  // Out of the address bar and the history; a reload still works in this tab.
+  sessionStorage.setItem("token", params.get("token"));
+  history.replaceState(null, "", "/" + location.hash);
+}
+const token = sessionStorage.getItem("token") || "";
+let strings = {}, meta = {};
+const t = (key, args = {}) =>
+  (strings["hosting." + key] || strings[key] || key).replace(/\{(\w+)\}/g, (all, name) => name in args ? args[name] : all);
+
+async function api(method, path, body) {
+  const file = body instanceof Blob;
+  const answer = await fetch("/api/" + path, {
+    method, headers: { Authorization: "Bearer " + token },
+    body: body === undefined ? undefined : file ? body : JSON.stringify(body),
+  });
+  const data = await answer.json();
+  if (!answer.ok) throw new Error(data.error || answer.statusText);
+  return data;
+}
+const at = (path = "") => "servers/" + encodeURIComponent(current) + path;
+
+// ---------------------------------------------------------------- elements
+/** h("button.btn", {onclick}, "text", child…): text is always text, never markup. */
+function h(tag, props, ...children) {
+  const [name, ...classes] = tag.split(".");
+  const el = document.createElement(name);
+  if (classes.length) el.className = classes.join(" ");
+  for (const [key, value] of Object.entries(props || {})) {
+    if (key in el && !key.startsWith("aria")) el[key] = value; else el.setAttribute(key, value);
+  }
+  el.append(...children.flat().filter(c => c !== null && c !== undefined && c !== false));
+  return el;
+}
+const $ = id => document.getElementById(id);
+function toast(text, bad) {
+  const el = h(bad ? "div.toast.err" : "div.toast", null, text);
+  $("toasts").append(el);
+  setTimeout(() => el.remove(), bad ? 8000 : 3500);
+}
+/** Runs an action, with its button disabled meanwhile and problems shown. */
+async function act(work, button) {
+  if (button) button.disabled = true;
+  try { return await work(); }
+  catch (e) { toast(e instanceof TypeError ? t("disconnected") : e.message, true); }
+  finally { if (button) button.disabled = false; poll(); }
+}
+const button = (label, work, kind = "") =>
+  h("button.btn" + kind, { type: "button", onclick: e => act(work, e.currentTarget) }, label);
+function dialog(title, ...body) {
+  const box = h("dialog", { "aria-label": title }, h("h2", null, title), body);
+  box.addEventListener("close", () => box.remove());
+  document.body.append(box);
+  box.showModal();
+  return box;
+}
+function confirmed(text, yes) {
+  return new Promise(done => {
+    const box = dialog(text,
+      h("div.row", { style: "justify-content:flex-end" },
+        h("button.btn", { onclick: () => box.close() }, t("common.cancel")),
+        h("button.btn.danger", { onclick: () => { done(true); box.close(); } }, yes)));
+    box.addEventListener("close", () => done(false));
+  });
+}
+async function copy(text) {
+  await navigator.clipboard.writeText(text);
+  toast(t("address_copied") + ": " + text);
+}
+const size = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.ceil(n / 1024) + " KB";
+const gb = mb => (mb / 1024).toFixed(1) + " GB";
+const time = s => new Date(s * 1000).toLocaleString(document.documentElement.lang);
+function uptime(s) {
+  const two = n => String(n).padStart(2, "0");
+  const days = Math.floor(s / 86400);
+  return (days ? days + "d " : "") + two(Math.floor(s / 3600) % 24) + ":" + two(Math.floor(s / 60) % 60) + ":" + two(s % 60);
+}
+
+// ---------------------------------------------------------------- state
+let servers = [], current = null, tab = "console", live = null, stream = null, lost = false;
+const server = () => servers.find(s => s.id === current);
+
+let polling = false, again = false;
+async function poll() {
+  if (polling) { again = true; return; }
+  polling = true;
+  try {
+    servers = await api("GET", "servers");
+    if (lost) { lost = false; show(); }
+    if (!server() && (current || servers.length)) { current = servers.length ? servers[0].id : null; show(); }
+    list();
+    if (live) live(server());
+  } catch (e) {
+    if (!lost) { lost = true; closeStream(); live = null; gone(e); }
+  }
+  polling = false;
+  if (again) { again = false; poll(); }
+}
+function gone(e) {
+  const text = e instanceof TypeError ? t("disconnected") : e.message;
+  $("main").replaceChildren(h("div.empty", null, h("h2", null, text)));
+}
+function list() {
+  const focused = document.activeElement && document.activeElement.dataset.id;
+  $("list").replaceChildren(...servers.map(s => h("button.server", {
+    "aria-current": s.id === current, "data-id": s.id,
+    onclick: () => { current = s.id; location.hash = s.id; show(); poll(); },
+  }, h("span.dot." + s.stats.state, { title: t("state_" + s.stats.state) }),
+    h("span", null, h("b", null, s.name), h("span", null, label(s.software), " ", s.mc_version)))));
+  if (focused) for (const b of $("list").children) if (b.dataset.id === focused) b.focus();
+}
+const label = id => (meta.software.find(s => s.id === id) || { label: id }).label;
+
+// ---------------------------------------------------------------- a server's page
+function show() {
+  closeStream();
+  live = null;
+  const s = server();
+  if (!s) {
+    $("main").replaceChildren(h("div.empty", null, h("h2", null, t("empty_title")), h("p", null, t("empty_text")),
+      h("button.btn.primary", { onclick: create }, t("new_server"))));
+    return;
+  }
+  if (tab === "addons" && !s.addons_dir) tab = "console";
+  const state = h("span.badge"), work = h("div.note.work", { hidden: true }), error = h("div.note", { hidden: true });
+  const order = (name, kind) => button(t(name), () => api("POST", at("/" + name)), kind);
+  const start = order("start", ".primary"), restart = order("restart"), stop = order("stop");
+  const kill = button(t("kill"), async () => { if (await confirmed(t("kill_hint"), t("kill"))) await api("POST", at("/kill")); }, ".danger");
+  const cpu = h("div"), ram = h("div"), up = h("div"), cpuBar = h("i"), ramBar = h("i");
+  const address = h("button.copy", { title: t("copy_address"), onclick: () => act(() => copy(server().join_address)) });
+  const friends = h("small");
+  const names = { console: t("console"), addons: t(s.addons_dir === "mods" ? "addons_mods" : "addons_plugins"),
+    properties: t("properties"), backups: t("backups"), settings: t("settings") };
+  const body = h("section");
+  const tabs = h("div.tabs", { role: "tablist" }, Object.entries(names)
+    .filter(([id]) => id !== "addons" || s.addons_dir)
+    .map(([id, name]) => h("button", { role: "tab", "aria-selected": id === tab, onclick: () => { tab = id; show(); poll(); } }, name)));
+  $("main").replaceChildren(
+    h("div.top", null, h("div.title", null, h("h1", null, s.name), h("span.badge", null, label(s.software) + " " + s.mc_version), state),
+      h("div.row", null, start, restart, stop, kill)),
+    work, error,
+    h("div.stats", null,
+      h("div.card.stat", null, h("small", null, t("cpu")), cpu, h("div.meter", null, cpuBar)),
+      h("div.card.stat", null, h("small", null, t("memory")), ram, h("div.meter", null, ramBar)),
+      h("div.card.stat", null, h("small", null, t("uptime")), up),
+      h("div.card.stat", null, h("small", null, t("address")), address, friends)),
+    tabs, body);
+  live = s => {
+    if (!s) return;
+    const st = s.stats, off = st.state === "offline";
+    state.replaceChildren(h("span.dot." + st.state), t("state_" + st.state));
+    start.disabled = !off; stop.disabled = off || st.state === "stopping"; restart.disabled = off || st.state === "stopping"; kill.disabled = off;
+    cpu.textContent = off ? "–" : st.cpu_percent.toFixed(1) + " %";
+    cpuBar.style.width = (off ? 0 : st.cpu_percent) + "%";
+    ram.textContent = off ? "–" : st.ram_mb + " / " + s.ram_mb + " MB";
+    ramBar.style.width = (off ? 0 : Math.min(100, st.ram_mb / s.ram_mb * 100)) + "%";
+    up.textContent = off ? "–" : uptime(st.uptime_seconds);
+    address.textContent = s.join_address;
+    friends.textContent = s.tunnel.state === "connected" ? t("public_ready", { address: s.subdomain })
+      : s.tunnel.state === "error" ? s.tunnel.message : t("public_soon", { address: s.subdomain });
+    work.hidden = !s.activity;
+    if (s.activity) work.textContent = (strings["core." + s.activity.stage] || s.activity.stage) + (s.activity.percent === null ? "…" : " · " + s.activity.percent + "%");
+    error.hidden = !s.error;
+    error.textContent = s.error || "";
+  };
+  live(s);
+  act(() => pages[tab](body, s));
+}
+const pages = {
+  console(body) {
+    const log = h("div", { id: "log", role: "log", tabIndex: 0 }), input = h("input", { type: "text", placeholder: t("command_hint"), "aria-label": t("command_hint"), autocomplete: "off", spellcheck: false });
+    const key = "history " + current, past = JSON.parse(sessionStorage.getItem(key) || "[]");
+    let index = past.length, draft = "";
+    input.onkeydown = e => {
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        e.preventDefault();
+        if (index === past.length) draft = input.value;
+        index = Math.max(0, Math.min(past.length, index + (e.key === "ArrowUp" ? -1 : 1)));
+        input.value = index === past.length ? draft : past[index];
+      } else if (e.key === "Enter" && !e.isComposing && input.value.trim()) {
+        const command = input.value.trim();
+        act(async () => {
+          await api("POST", at("/command"), { command });
+          if (past[past.length - 1] !== command) past.push(command);
+          past.splice(0, past.length - 100);
+          sessionStorage.setItem(key, JSON.stringify(past));
+          index = past.length; draft = input.value = "";
+        });
+      }
+    };
+    const empty = h("div.muted", null, t("console_empty"));
+    log.append(empty);
+    body.replaceChildren(h("div.card.console", null, log, h("div.cmd", null, "›", input)));
+    // Lines arrive in bursts while a server starts: put them in once per frame.
+    let waiting = [];
+    const flush = () => {
+      const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+      empty.remove();
+      log.append(...waiting.splice(0).slice(-2000).map(ansi));
+      while (log.childElementCount > 2000) log.firstChild.remove();
+      if (follow) log.scrollTop = log.scrollHeight;
+    };
+    stream = new EventSource("/api/" + at("/console/stream") + "?token=" + encodeURIComponent(token));
+    stream.onmessage = e => { if (waiting.push(JSON.parse(e.data)) === 1) (document.hidden ? setTimeout : requestAnimationFrame)(flush); };
+    input.focus({ preventScroll: true });
+  },
+
+  async addons(body, s) {
+    const files = h("input", { type: "file", accept: ".jar", multiple: true, hidden: true, onchange: () => { upload([...files.files]); files.value = ""; } });
+    const drop = h("button.drop", { type: "button", onclick: () => files.click() }, t("drop_jar"));
+    const mine = h("div.card"), found = h("div"), query = h("input", { type: "search", placeholder: t("search_modrinth"), "aria-label": t("search_modrinth") });
+    const upload = list => act(async () => {
+      for (const file of list) {
+        drop.textContent = file.name + "…";
+        try { await api("POST", at("/addons/upload?name=" + encodeURIComponent(file.name)), file); toast(t("installed", { name: file.name })); }
+        catch (e) { toast(file.name + ": " + e.message, true); }
+      }
+      drop.textContent = t("drop_jar");
+      await load();
+    });
+    for (const name of ["dragenter", "dragover"]) body.addEventListener(name, e => { e.preventDefault(); drop.classList.add("over"); });
+    for (const name of ["dragleave", "drop"]) body.addEventListener(name, e => { e.preventDefault(); drop.classList.remove("over"); });
+    body.addEventListener("drop", e => upload([...e.dataTransfer.files]));
+    const load = async () => {
+      const all = await api("GET", at("/addons"));
+      mine.replaceChildren(...all.map(a => {
+        const path = at("/addons/" + encodeURIComponent(a.file_name));
+        return h(a.enabled ? "div.item" : "div.item.off", null,
+          h("div", null, h("b", null, a.title), h("small", null, [a.version, a.title !== a.file_name && a.file_name, size(a.size)].filter(Boolean).join(" · "))),
+          h("input.switch", { type: "checkbox", checked: a.enabled, "aria-label": a.title, onchange: e => act(async () => { try { await api("POST", path + "/toggle"); } finally { await load(); } }, e.target) }),
+          button(t("common.delete"), async () => { if (await confirmed(t("delete_confirm", { name: a.title }), t("common.delete"))) { await api("DELETE", path); await load(); } }, ".danger"));
+      }));
+      if (!all.length) mine.append(h("div.muted", null, t("addons_empty")));
+    };
+    let asked = 0;
+    const search = async () => {
+      const mark = ++asked, text = query.value.trim();
+      if (!text) return found.replaceChildren();
+      const page = await api("GET", at("/addons/search?q=" + encodeURIComponent(text)));
+      if (mark !== asked) return;
+      found.replaceChildren(...page.hits.map(p => h("div.item", null,
+        h("div", null, h("b", null, p.title), h("small", null, p.author + " · " + p.description)),
+        button(t("install"), async () => {
+          const titles = await api("POST", at("/addons/install"), { project_id: p.project_id });
+          toast(t("installed", { name: titles.join(", ") }));
+          await load();
+        }))));
+      if (!page.hits.length) found.append(h("div.muted", null, t("no_results")));
+    };
+    let timer;
+    query.oninput = () => { clearTimeout(timer); timer = setTimeout(() => act(search), 350); };
+    body.replaceChildren(h("div.stack", null, h("div.muted", null, t("settings_restart")), files, drop, mine, h("div.card.stack", null, query, found)));
+    await load();
+  },
+
+  async properties(body) {
+    let raw = false;
+    const draw = async () => {
+      const now = await api("GET", at("/properties"));
+      const save = async change => { await api("PUT", at("/properties"), change); toast(t("saved")); await draw(); };
+      const toggle = h("button.btn", { onclick: () => { raw = !raw; act(draw); } }, t(raw ? "properties_simple" : "properties_raw"));
+      let form, value;
+      if (raw) {
+        form = h("textarea", { value: now.raw, spellcheck: false, "aria-label": "server.properties" });
+        value = () => ({ raw: form.value });
+      } else {
+        const f = now.fields, inputs = {};
+        const field = (key, input, kind = "") => {
+          inputs[key] = input;
+          return h("label.field" + kind, null, h("span.label", null, t("prop_" + key.replace(/-/g, "_"))), input);
+        };
+        const pick = (key, options) => field(key, h("select", null, options.map(o => h("option", { value: o, selected: o === f[key] }, t(key + "_" + o)))));
+        const number = (key, min, max) => field(key, h("input", { type: "number", min, max, value: f[key] }));
+        const flag = key => field(key, h("input.switch", { type: "checkbox", checked: f[key] }), ".check");
+        form = h("div.form", null,
+          field("motd", h("input", { type: "text", value: f.motd }), ".wide"),
+          pick("gamemode", ["survival", "creative", "adventure", "spectator"]), pick("difficulty", ["peaceful", "easy", "normal", "hard"]),
+          number("max-players", 1, 10000), number("server-port", 1024, 65535), number("view-distance", 2, 32), number("simulation-distance", 2, 32),
+          field("level-seed", h("input", { type: "text", value: f["level-seed"] })), flag("online-mode"), flag("pvp"), flag("white-list"));
+        value = () => ({ fields: Object.fromEntries(Object.entries(inputs).map(([key, i]) =>
+          [key, i.type === "checkbox" ? i.checked : i.type === "number" ? Number(i.value) : i.value])) });
+      }
+      body.replaceChildren(h("div.card.stack", null, h("div.row.between", null, h("span.muted", null, t("settings_restart")), toggle), form,
+        h("div.row", null, button(t("common.save"), () => save(value()), ".primary"))));
+    };
+    await draw();
+  },
+
+  async backups(body) {
+    const all = h("div.card");
+    const load = async () => {
+      const found = await api("GET", at("/backups"));
+      all.replaceChildren(...found.map(b => {
+        const path = at("/backups/" + encodeURIComponent(b.name)), when = time(b.created_at);
+        return h("div.item", null, h("div", null, h("b", null, when), h("small", null, b.name + " · " + size(b.size) + (b.auto ? " · " + t("backup_auto") : ""))),
+          button(t("restore"), async () => { if (await confirmed(t("restore_confirm", { time: when }), t("restore"))) { await api("POST", path + "/restore"); toast(t("restored")); } }),
+          button(t("common.delete"), async () => { if (await confirmed(t("delete_confirm", { name: when }), t("common.delete"))) { await api("DELETE", path); await load(); } }, ".danger"));
+      }));
+      if (!found.length) all.append(h("div.muted", null, t("backups_empty")));
+    };
+    body.replaceChildren(h("div.stack", null, h("div.row", null,
+      button(t("backup_now"), async () => { await api("POST", at("/backups")); toast(t("backup_done")); await load(); }, ".primary")), all));
+    await load();
+  },
+
+  settings(body, s) {
+    const name = h("input", { type: "text", value: s.name, maxLength: 48 });
+    const [memory, ram] = ramSlider(s.ram_mb), [cap, cpu] = cpuSlider(s.cpu_percent_cap);
+    const pick = (now, prefix, options) => h("select", null, options.map(o => h("option", { value: o, selected: o === now }, t(prefix + o))));
+    const priority = pick(s.cpu_priority, "priority_", ["low", "below_normal", "normal"]), jvm = pick(s.jvm_preset, "jvm_", ["aikar", "zgc", "basic"]);
+    const auto = h("input.switch", { type: "checkbox", checked: s.auto_backup });
+    body.replaceChildren(h("div.card.stack", null, h("span.muted", null, t("settings_restart")),
+      h("div.form", null, h("label.field.wide", null, h("span.label", null, t("common.name")), name), memory, cap,
+        h("label.field", null, h("span.label", null, t("priority")), priority), h("label.field", null, h("span.label", null, t("jvm")), jvm),
+        h("label.field.check.wide", null, h("span", null, t("auto_backup")), auto)),
+      h("div.row", null, button(t("common.save"), async () => {
+        await api("PATCH", at(), { name: name.value, ram_mb: Number(ram.value), cpu_percent_cap: Number(cpu.value), cpu_priority: priority.value, jvm_preset: jvm.value, auto_backup: auto.checked });
+        toast(t("saved"));
+      }, ".primary"))));
+  },
+};
+function closeStream() { if (stream) stream.close(); stream = null; }
+
+// ---------------------------------------------------------------- new server
+function ramSlider(value) {
+  const total = meta.total_ram_mb || 16384;
+  const input = h("input", { type: "range", min: 512, max: Math.max(1024, Math.floor(total / 256) * 256), step: 256, value });
+  const shown = h("b"), warn = h("div.warn", null, t("memory_warning"));
+  (input.oninput = () => { shown.textContent = gb(input.value); warn.hidden = !(meta.total_ram_mb && input.value > meta.total_ram_mb / 2); })();
+  return [h("label.field", null, h("span.row.between", null, h("span.label", null, t("memory")), shown), input, warn), input];
+}
+function cpuSlider(value) {
+  const input = h("input", { type: "range", min: 10, max: 100, step: 5, value }), shown = h("b");
+  (input.oninput = () => { shown.textContent = input.value + " %"; })();
+  return [h("label.field", null, h("span.row.between", null, h("span.label", null, t("cpu_limit")), shown), input, h("small.muted", null, t("cpu_hint"))), input];
+}
+function create() {
+  let software = "paper", asked = 0;
+  const name = h("input", { type: "text", maxLength: 48, value: t("default_name"), required: true }), versions = h("select");
+  const [memory, ram] = ramSlider(2048), [cap, cpu] = cpuSlider(80);
+  const eula = h("input", { type: "checkbox" }), hint = h("small.muted");
+  const make = h("button.btn.primary", { disabled: true }, t("create"));
+  const check = () => { make.disabled = !(eula.checked && versions.value && name.value.trim()); };
+  const choices = h("div.choices", null, meta.software.map(s => h("button", { type: "button", "data-id": s.id, onclick: () => choose(s.id) }, s.label)));
+  const choose = async id => {
+    software = id;
+    const mark = ++asked;
+    for (const b of choices.children) b.setAttribute("aria-pressed", b.dataset.id === id);
+    hint.textContent = t("software_" + id);
+    versions.replaceChildren(h("option", { value: "" }, t("common.loading")));
+    versions.disabled = true;
+    check();
+    try {
+      const all = await api("GET", "software/" + id + "/versions");
+      if (mark !== asked) return;
+      versions.replaceChildren(...all.map(v => h("option", { value: v }, v)));
+      versions.disabled = false;
+    } catch (e) { if (mark === asked) versions.replaceChildren(h("option", { value: "" }, e.message)); }
+    check();
+  };
+  name.oninput = eula.onchange = versions.onchange = check;
+  const box = dialog(t("new_server"), h("form.stack", { onsubmit: e => {
+    e.preventDefault();
+    act(async () => {
+      const made = await api("POST", "servers", { name: name.value, software, mc_version: versions.value, ram_mb: Number(ram.value), cpu_percent_cap: Number(cpu.value), eula_accepted: eula.checked });
+      toast(t("created", { name: made.name }));
+      box.close();
+      current = made.id; tab = "console"; location.hash = made.id;
+      servers.push(made);
+      show();
+    }, make).then(check);
+  } },
+    h("label.field", null, h("span.label", null, t("common.name")), name),
+    h("div.field", null, h("span.label", null, t("software")), choices, hint),
+    h("label.field", null, h("span.label", null, t("version")), versions), memory, cap,
+    h("div.row", null, h("label.row", null, eula, t("eula")), h("a", { href: "https://aka.ms/MinecraftEULA", target: "_blank", rel: "noopener noreferrer" }, t("eula_read"))),
+    h("div.row", { style: "justify-content:flex-end" }, h("button.btn", { type: "button", onclick: () => box.close() }, t("common.cancel")), make)));
+  choose("paper");
+  name.select();
+}
+
+// ---------------------------------------------------------------- console colors
+const PALETTE = ["#5b6b84", "#f87171", "#4ade80", "#fbbf24", "#60a5fa", "#e879f9", "#22d3ee", "#d5e0ee",
+  "#7d8fa9", "#fca5a5", "#86efac", "#fde047", "#93c5fd", "#f0abfc", "#67e8f9", "#ffffff"];
+function indexed(n) {
+  if (n < 16) return PALETTE[n];
+  if (n > 231) { const v = 8 + (n - 232) * 10; return `rgb(${v},${v},${v})`; }
+  const part = i => i ? 55 + i * 40 : 0;
+  n -= 16;
+  return `rgb(${part(Math.floor(n / 36))},${part(Math.floor(n / 6) % 6)},${part(n % 6)})`;
+}
+/** One console line with its ANSI colors, as elements. */
+function ansi(line) {
+  const row = h("div");
+  let style = {};
+  let from = 0;
+  const put = text => {
+    text = text.replace(/[\x00-\x08\x0b-\x1f]/g, "");
+    if (!text) return;
+    const span = h("span", null, text);
+    if (style.color) span.style.color = style.color;
+    if (style.bold) span.style.fontWeight = "700";
+    if (style.italic) span.style.fontStyle = "italic";
+    if (style.under) span.style.textDecoration = "underline";
+    row.append(span);
+  };
+  for (const m of line.matchAll(/\x1b\[([\d;:?]*)([@-~])/g)) {
+    put(line.slice(from, m.index));
+    from = m.index + m[0].length;
+    if (m[2] !== "m") continue;
+    const codes = m[1].split(/[;:]/).map(Number);
+    for (let i = 0; i < codes.length; i++) {
+      const c = codes[i];
+      if (c === 0) style = {};
+      else if (c === 1) style.bold = true;
+      else if (c === 3) style.italic = true;
+      else if (c === 4) style.under = true;
+      else if (c === 22) style.bold = false;
+      else if (c === 23) style.italic = false;
+      else if (c === 24) style.under = false;
+      else if (c >= 30 && c <= 37) style.color = PALETTE[c - 30];
+      else if (c >= 90 && c <= 97) style.color = PALETTE[c - 82];
+      else if (c === 39) style.color = null;
+      else if (c === 38 || c === 48) {
+        const rgb = codes[i + 1] === 2;
+        const color = rgb ? `rgb(${codes.slice(i + 2, i + 5).map(n => n & 255).join(",")})` : indexed(codes[i + 2] & 255);
+        if (c === 38) style.color = color;
+        i += rgb ? 4 : 2;
+      }
+    }
+  }
+  put(line.slice(from));
+  return row;
+}
+
+// ---------------------------------------------------------------- start
+(async () => {
+  try { meta = await api("GET", "meta"); }
+  catch (e) { return gone(e instanceof TypeError ? new Error("Open the panel from Arctic Launcher.") : e); }
+  strings = meta.strings;
+  document.documentElement.lang = strings.lang || "en";
+  document.title = "Arctic · " + t("nav.servers");
+  $("brand").textContent = "Arctic · " + t("nav.servers");
+  $("flash").textContent = t("flash") + " →";
+  $("new").textContent = "+ " + t("new_server");
+  $("new").hidden = false;
+  $("new").onclick = create;
+  current = decodeURIComponent(location.hash.slice(1)) || null;
+  await poll();
+  show();
+  setInterval(() => { if (!document.hidden) poll(); }, 1500);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+})();
+</script>
+</body>
+</html>

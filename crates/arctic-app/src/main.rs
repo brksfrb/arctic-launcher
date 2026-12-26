@@ -7,7 +7,6 @@ mod art;
 mod auto_update;
 mod bedrock_tasks;
 mod bridge_host;
-mod media;
 #[cfg(any(windows, test))]
 mod build_signature;
 mod content_tasks;
@@ -22,6 +21,7 @@ mod glass;
 mod i18n;
 mod icon_raster;
 mod logbook;
+mod media;
 mod memstats;
 mod migrate_tasks;
 mod mod_tasks;

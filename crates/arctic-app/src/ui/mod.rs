@@ -34,6 +34,8 @@ pub use panoramas::PanoramasUi;
 mod screenshots;
 mod stats;
 pub use screenshots::ScreenshotsUi;
+mod hosting;
+pub use hosting::HostingUi;
 mod servers;
 pub use servers::ServersUi;
 mod discover;

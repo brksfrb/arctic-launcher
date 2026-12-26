@@ -150,6 +150,7 @@ impl ArcticApp {
                                 Tab::Play => self.play_tab(ui),
                                 Tab::Accounts => self.accounts_tab(ui),
                                 Tab::Instances => self.instances_tab(ui),
+                                Tab::Servers => self.hosting_tab(ui),
                                 Tab::Discover => self.discover_tab(ui),
                                 Tab::Bedrock => self.bedrock_tab(ui),
                                 Tab::Skins => self.skins_tab(ui),

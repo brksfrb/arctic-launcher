@@ -90,6 +90,7 @@
   "nav.send_report": "发送报告",
   "nav.sending": "发送中…",
   "nav.sent_thank_you": "已发送，谢谢",
+  "nav.servers": "服务器",
   "nav.settings": "设置",
   "nav.shaders_find_and_enable_them_in_packs": "光影：在“资源包与光影”中查找并启用。",
   "nav.shaders_turn_on_iris_in_an_instances": "光影：在实例设置中开启 Iris。",
