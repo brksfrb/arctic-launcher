@@ -1071,5 +1071,19 @@
   "mods.zoom_key": "Yakınlaştırma tuşu",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.zoom_sensitivity": "Yakınlaştırma hassasiyeti"
+  "mods.zoom_sensitivity": "Yakınlaştırma hassasiyeti",
+  "mods.hide_toasts": "Bildirimleri Gizle",
+  "mods.hide_toasts_description": "Mojang uyarılarını ve vanilya açılır bildirimlerini gizler.",
+  "mods.hide_toasts_unverified_chat": "Doğrulanmamış sohbet uyarısı",
+  "mods.hide_toasts_unverified_chat_desc": "\"Sohbet mesajları doğrulanamıyor\" sunucu uyarısını gizler.",
+  "mods.hide_toasts_tutorial": "Eğitim ipuçları",
+  "mods.hide_toasts_tutorial_desc": "Hareket, odun kırma ve üretim eğitimi bildirimlerini gizler.",
+  "mods.hide_toasts_recipe": "Yeni tarif bildirimleri",
+  "mods.hide_toasts_recipe_desc": "\"Yeni Tarifler Açıldı!\" bildirimlerini gizler.",
+  "mods.hide_toasts_advancement": "Gelişimler",
+  "mods.hide_toasts_advancement_desc": "Gelişim kazanma bildirimlerini gizler.",
+  "mods.hide_toasts_narrator": "Anlatıcı bildirimi",
+  "mods.hide_toasts_narrator_desc": "Anlatıcı aç/kapat bildirimini gizler.",
+  "mods.hide_toasts_system": "Diğer sistem uyarıları",
+  "mods.hide_toasts_system_desc": "Diğer Mojang sistem bildirimlerini gizler (yedekleme, paket/chunk uyarıları vb.)."
 }

@@ -1071,5 +1071,19 @@
   "mods.zoom_key": "Клавиша зума",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.zoom_sensitivity": "Чувствительность зума"
+  "mods.zoom_sensitivity": "Чувствительность зума",
+  "mods.hide_toasts": "Скрыть уведомления",
+  "mods.hide_toasts_description": "Скрывает предупреждения Mojang и всплывающие уведомления.",
+  "mods.hide_toasts_unverified_chat": "Предупреждение о чате",
+  "mods.hide_toasts_unverified_chat_desc": "Скрывает уведомление «Сообщения чата не могут быть проверены».",
+  "mods.hide_toasts_tutorial": "Подсказки обучения",
+  "mods.hide_toasts_tutorial_desc": "Скрывает всплывающие подсказки обучения.",
+  "mods.hide_toasts_recipe": "Открытые рецепты",
+  "mods.hide_toasts_recipe_desc": "Скрывает уведомления «Открыты новые рецепты!».",
+  "mods.hide_toasts_advancement": "Достижения",
+  "mods.hide_toasts_advancement_desc": "Скрывает уведомления о достижениях.",
+  "mods.hide_toasts_narrator": "Уведомление диктора",
+  "mods.hide_toasts_narrator_desc": "Скрывает уведомление включения/выключения диктора.",
+  "mods.hide_toasts_system": "Прочие системные предупреждения",
+  "mods.hide_toasts_system_desc": "Скрывает прочие системные уведомления Mojang."
 }

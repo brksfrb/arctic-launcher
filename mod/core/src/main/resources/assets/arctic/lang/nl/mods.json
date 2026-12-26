@@ -1071,5 +1071,19 @@
   "mods.zoom_key": "Zoomtoets",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.zoom_sensitivity": "Zoomgevoeligheid"
+  "mods.zoom_sensitivity": "Zoomgevoeligheid",
+  "mods.hide_toasts": "Meldingen verbergen",
+  "mods.hide_toasts_description": "Verbergt Mojang-waarschuwingen en pop-upmeldingen.",
+  "mods.hide_toasts_unverified_chat": "Niet-geverifieerde chatwaarschuwing",
+  "mods.hide_toasts_unverified_chat_desc": "Verbergt de waarschuwing \"Chatberichten kunnen niet worden geverifieerd\".",
+  "mods.hide_toasts_tutorial": "Tutorialtips",
+  "mods.hide_toasts_tutorial_desc": "Verbergt tutorial-pop-ups.",
+  "mods.hide_toasts_recipe": "Nieuwe recepten",
+  "mods.hide_toasts_recipe_desc": "Verbergt \"Nieuwe recepten ontgrendeld!\"-pop-ups.",
+  "mods.hide_toasts_advancement": "Vooruitgangen",
+  "mods.hide_toasts_advancement_desc": "Verbergt vooruitgangsmeldingen.",
+  "mods.hide_toasts_narrator": "Vertellermelding",
+  "mods.hide_toasts_narrator_desc": "Verbergt de verteller aan/uit-melding.",
+  "mods.hide_toasts_system": "Andere systeemmeldingen",
+  "mods.hide_toasts_system_desc": "Verbergt andere Mojang-systeemmeldingen."
 }

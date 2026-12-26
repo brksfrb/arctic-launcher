@@ -1071,5 +1071,19 @@
   "mods.zoom_key": "Klawisz przybliżenia",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.zoom_sensitivity": "Czułość zoomu"
+  "mods.zoom_sensitivity": "Czułość zoomu",
+  "mods.hide_toasts": "Ukryj powiadomienia",
+  "mods.hide_toasts_description": "Ukrywa ostrzeżenia Mojang i wyskakujące powiadomienia.",
+  "mods.hide_toasts_unverified_chat": "Ostrzeżenie o czacie",
+  "mods.hide_toasts_unverified_chat_desc": "Ukrywa ostrzeżenie „Nie można zweryfikować wiadomości czatu”.",
+  "mods.hide_toasts_tutorial": "Podpowiedzi samouczka",
+  "mods.hide_toasts_tutorial_desc": "Ukrywa powiadomienia samouczka.",
+  "mods.hide_toasts_recipe": "Odblokowane receptury",
+  "mods.hide_toasts_recipe_desc": "Ukrywa powiadomienia „Odblokowano nowe receptury!”.",
+  "mods.hide_toasts_advancement": "Postępy",
+  "mods.hide_toasts_advancement_desc": "Ukrywa powiadomienia o postępach.",
+  "mods.hide_toasts_narrator": "Powiadomienie narratora",
+  "mods.hide_toasts_narrator_desc": "Ukrywa powiadomienie przełączania narratora.",
+  "mods.hide_toasts_system": "Inne ostrzeżenia systemowe",
+  "mods.hide_toasts_system_desc": "Ukrywa inne powiadomienia systemowe Mojang."
 }

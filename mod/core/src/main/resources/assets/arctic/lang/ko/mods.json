@@ -1071,5 +1071,19 @@
   "mods.zoom_key": "확대 키",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.zoom_sensitivity": "확대 감도"
+  "mods.zoom_sensitivity": "확대 감도",
+  "mods.hide_toasts": "알림 숨기기",
+  "mods.hide_toasts_description": "Mojang 경고 및 바닐라 팝업 알림을 숨깁니다.",
+  "mods.hide_toasts_unverified_chat": "확인되지 않은 채팅 경고",
+  "mods.hide_toasts_unverified_chat_desc": "\"채팅 메시지를 확인할 수 없습니다\" 서버 경고를 숨깁니다.",
+  "mods.hide_toasts_tutorial": "튜토리얼 힌트",
+  "mods.hide_toasts_tutorial_desc": "튜토리얼 팝업을 숨깁니다.",
+  "mods.hide_toasts_recipe": "새 제작법 잠금 해제",
+  "mods.hide_toasts_recipe_desc": "\"새로운 제작법을 잠금 해제했습니다!\" 팝업을 숨깁니다.",
+  "mods.hide_toasts_advancement": "발전 과제",
+  "mods.hide_toasts_advancement_desc": "발전 과제 달성 팝업을 숨깁니다.",
+  "mods.hide_toasts_narrator": "내레이터 전환",
+  "mods.hide_toasts_narrator_desc": "내레이터 켜기/끄기 팝업을 숨깁니다.",
+  "mods.hide_toasts_system": "기타 시스템 경고",
+  "mods.hide_toasts_system_desc": "기타 Mojang 시스템 알림을 숨깁니다."
 }

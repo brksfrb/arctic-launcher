@@ -1071,5 +1071,19 @@
   "mods.zoom_key": "缩放按键",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.zoom_sensitivity": "缩放灵敏度"
+  "mods.zoom_sensitivity": "缩放灵敏度",
+  "mods.hide_toasts": "隐藏弹窗通知",
+  "mods.hide_toasts_description": "隐藏 Mojang 警告和原版弹窗通知。",
+  "mods.hide_toasts_unverified_chat": "未验证聊天警告",
+  "mods.hide_toasts_unverified_chat_desc": "隐藏“无法验证聊天消息”服务器警告。",
+  "mods.hide_toasts_tutorial": "教程提示",
+  "mods.hide_toasts_tutorial_desc": "隐藏移动、撸树与合成教程弹窗。",
+  "mods.hide_toasts_recipe": "解锁新配方",
+  "mods.hide_toasts_recipe_desc": "隐藏“已解锁新配方！”弹窗。",
+  "mods.hide_toasts_advancement": "进度通知",
+  "mods.hide_toasts_advancement_desc": "隐藏进度解锁弹窗。",
+  "mods.hide_toasts_narrator": "复述功能切换",
+  "mods.hide_toasts_narrator_desc": "隐藏复述功能开关弹窗。",
+  "mods.hide_toasts_system": "其他系统警告",
+  "mods.hide_toasts_system_desc": "隐藏其他 Mojang 系统通知。"
 }

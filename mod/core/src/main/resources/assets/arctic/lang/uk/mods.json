@@ -1071,5 +1071,19 @@
   "mods.zoom_key": "Клавіша зуму",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.zoom_sensitivity": "Чутливість зуму"
+  "mods.zoom_sensitivity": "Чутливість зуму",
+  "mods.hide_toasts": "Приховати сповіщення",
+  "mods.hide_toasts_description": "Приховує попередження Mojang і спливаючі сповіщення.",
+  "mods.hide_toasts_unverified_chat": "Попередження про чат",
+  "mods.hide_toasts_unverified_chat_desc": "Приховує сповіщення «Повідомлення чату не можна перевірити».",
+  "mods.hide_toasts_tutorial": "Підказки навчання",
+  "mods.hide_toasts_tutorial_desc": "Приховує спливаючі підказки навчання.",
+  "mods.hide_toasts_recipe": "Відкриті рецепти",
+  "mods.hide_toasts_recipe_desc": "Приховує сповіщення «Відкрито нові рецепти!».",
+  "mods.hide_toasts_advancement": "Досягнення",
+  "mods.hide_toasts_advancement_desc": "Приховує сповіщення про досягнення.",
+  "mods.hide_toasts_narrator": "Сповіщення диктора",
+  "mods.hide_toasts_narrator_desc": "Приховує сповіщення перемикання диктора.",
+  "mods.hide_toasts_system": "Інші системні попередження",
+  "mods.hide_toasts_system_desc": "Приховує інші системні сповіщення Mojang."
 }

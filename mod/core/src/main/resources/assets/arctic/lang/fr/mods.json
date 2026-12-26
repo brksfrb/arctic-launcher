@@ -1071,5 +1071,19 @@
   "mods.zoom_key": "Touche de zoom",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.zoom_sensitivity": "Sensibilité du zoom"
+  "mods.zoom_sensitivity": "Sensibilité du zoom",
+  "mods.hide_toasts": "Masquer les notifications",
+  "mods.hide_toasts_description": "Masque les avertissements Mojang et les notifications contextuelles.",
+  "mods.hide_toasts_unverified_chat": "Avertissement de chat non vérifié",
+  "mods.hide_toasts_unverified_chat_desc": "Masque l'avertissement \"Les messages du chat ne peuvent pas être vérifiés\".",
+  "mods.hide_toasts_tutorial": "Astuces du tutoriel",
+  "mods.hide_toasts_tutorial_desc": "Masque les notifications du tutoriel.",
+  "mods.hide_toasts_recipe": "Recettes débloquées",
+  "mods.hide_toasts_recipe_desc": "Masque les notifications \"Nouvelles recettes débloquées !\".",
+  "mods.hide_toasts_advancement": "Progrès",
+  "mods.hide_toasts_advancement_desc": "Masque les notifications de progrès.",
+  "mods.hide_toasts_narrator": "Bascule du narrateur",
+  "mods.hide_toasts_narrator_desc": "Masque la notification du narrateur.",
+  "mods.hide_toasts_system": "Autres alertes système",
+  "mods.hide_toasts_system_desc": "Masque les autres notifications système de Mojang."
 }

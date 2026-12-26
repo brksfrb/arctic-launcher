@@ -27,7 +27,7 @@ LOOM = os.path.join(GRADLE_HOME, "caches/fabric-loom/minecraftMaven/net/minecraf
 # Methods a mixin target inherits from classes it doesn't declare; javap -p on
 # the target alone can't see them, so only these are looked up the hierarchy.
 MAX_SUPERS = 6
-INJECTIONS = re.compile(r"@(?:Inject|Redirect|ModifyArg|ModifyArgs|ModifyVariable|ModifyConstant|WrapOperation|WrapWithCondition|ModifyExpressionValue)\((.*?)\)\n\s*(?://[^\n]*\n\s*)*(?:private|public|protected)([^{;]*)", re.S)
+INJECTIONS = re.compile(r"@(?:[\w.]+\.)?(?:Inject|Redirect|ModifyArg|ModifyArgs|ModifyVariable|ModifyConstant|WrapOperation|WrapWithCondition|ModifyExpressionValue)\((.*?)\)\n\s*(?://[^\n]*\n\s*)*(?:private|public|protected)([^{;]*)", re.S)
 CALLBACK = "org.spongepowered.asm.mixin.injection.callback.CallbackInfo"
 PRIMITIVES = dict(zip("ZBCSIJFDV", ("boolean", "byte", "char", "short", "int", "long", "float", "double", "void")))
 JVM_TYPE = re.compile(r"\[*(?:L[^;]+;|[ZBCSIJFDV])")
@@ -217,7 +217,7 @@ def callback_problems(jar, cls, src, imports, consts):
     """Check @Inject's captured arguments and callback type before Mixin applies it."""
     problems = []
     for ann in INJECTIONS.finditer(src):
-        if not ann[0].startswith("@Inject("):
+        if not re.match(r"@(?:[\w.]+\.)?Inject\(", ann[0]):
             continue
         annotation, handler = ann.groups()
         # Mixin can adapt a coerced argument. Check uncoerced handlers here.

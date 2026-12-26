@@ -438,6 +438,14 @@ public final class ClientConfig {
 	public boolean lowShield;
 	/** How far to lower shields (5-60, in hundredths of a block). */
 	public int lowShieldHeight = 25;
+	/** Hide Mojang / vanilla toast pop-ups (each category is opt-in; unverified chat warning is hidden by default). */
+	public boolean hideToasts = true;
+	public boolean hideUnverifiedChatToast = true;
+	public boolean hideTutorialToasts;
+	public boolean hideRecipeToasts;
+	public boolean hideAdvancementToasts;
+	public boolean hideNarratorToast;
+	public boolean hideSystemToasts;
 	/** Fast Server Pings: parallelizes server list pings and caches results (SWR) for instant refreshes. */
 	public boolean fastServerPings = true;
 	public int heldX;

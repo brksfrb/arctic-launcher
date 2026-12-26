@@ -1071,5 +1071,19 @@
   "mods.zoom_key": "Zoom key",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.zoom_sensitivity": "Zoom sensitivity"
+  "mods.zoom_sensitivity": "Zoom sensitivity",
+  "mods.hide_toasts": "Hide Toasts",
+  "mods.hide_toasts_description": "Hide Mojang warnings and vanilla pop-up notifications.",
+  "mods.hide_toasts_unverified_chat": "Unverified chat warning",
+  "mods.hide_toasts_unverified_chat_desc": "Hide the \"Chat messages can't be verified\" server warning.",
+  "mods.hide_toasts_tutorial": "Tutorial hints",
+  "mods.hide_toasts_tutorial_desc": "Hide movement, wood-punching, and crafting tutorial pop-ups.",
+  "mods.hide_toasts_recipe": "Recipe unlocked",
+  "mods.hide_toasts_recipe_desc": "Hide \"New Recipes Unlocked!\" pop-ups.",
+  "mods.hide_toasts_advancement": "Advancements",
+  "mods.hide_toasts_advancement_desc": "Hide advancement unlock pop-ups.",
+  "mods.hide_toasts_narrator": "Narrator toggle",
+  "mods.hide_toasts_narrator_desc": "Hide the narrator on/off pop-up.",
+  "mods.hide_toasts_system": "Other system warnings",
+  "mods.hide_toasts_system_desc": "Hide other Mojang system notices (backups, pack/chunk alerts, periodic notices)."
 }

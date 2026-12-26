@@ -1071,5 +1071,19 @@
   "mods.zoom_key": "Zoom key",
   "mods.zoom_level": "Default na lakas ng zoom",
   "mods.zoom_scroll_amount": "Dami ng scroll zoom",
-  "mods.zoom_sensitivity": "Sensitivity ng zoom"
+  "mods.zoom_sensitivity": "Sensitivity ng zoom",
+  "mods.hide_toasts": "Itago ang mga Toast",
+  "mods.hide_toasts_description": "Itago ang mga babala ng Mojang at mga vanilla pop-up notification.",
+  "mods.hide_toasts_unverified_chat": "Babala sa di-beripikadong chat",
+  "mods.hide_toasts_unverified_chat_desc": "Itago ang babalang \"Chat messages can't be verified\".",
+  "mods.hide_toasts_tutorial": "Mga tutorial hint",
+  "mods.hide_toasts_tutorial_desc": "Itago ang mga pop-up ng tutorial.",
+  "mods.hide_toasts_recipe": "Bagong recipe",
+  "mods.hide_toasts_recipe_desc": "Itago ang mga pop-up na \"New Recipes Unlocked!\".",
+  "mods.hide_toasts_advancement": "Mga Advancement",
+  "mods.hide_toasts_advancement_desc": "Itago ang mga pop-up ng advancement.",
+  "mods.hide_toasts_narrator": "Narrator toggle",
+  "mods.hide_toasts_narrator_desc": "Itago ang pop-up ng narrator on/off.",
+  "mods.hide_toasts_system": "Ibang babala ng system",
+  "mods.hide_toasts_system_desc": "Itago ang ibang mga system notice ng Mojang."
 }

@@ -76,6 +76,7 @@
 <% } %>		"ParticleEngineMixin",
 		"LivingEntityPotionParticlesMixin",
 		"HeldItemMixin",
+		"ToastFilterMixin",
 <% if (recipeBookPeek) { %>		"RecipeBookScreenMixin",
 		"ContainerHoverAccess",
 <% } %>		"DropLockMixin",

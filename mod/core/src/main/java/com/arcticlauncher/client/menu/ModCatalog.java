@@ -1020,6 +1020,24 @@ final class ModCatalog {
 		out.add(new Mod("fastserverpings", Lang.t("mods.fast_server_pings"), Lang.t("mods.fast_server_pings_description"), "ping", Category.CLIENT,
 				"fast server pings multiplayer list refresh swr cache parallel")
 				.toggle(() -> c.fastServerPings, on -> c.fastServerPings = on));
+		out.add(new Mod("hidetoasts", Lang.t("mods.hide_toasts"), Lang.t("mods.hide_toasts_description"), "chat", Category.CLIENT,
+				"hide toasts mojang warnings unverified chat messages verify recipe tutorial advancement narrator notifications")
+				.toggle(() -> c.hideToasts, on -> c.hideToasts = on)
+				.settings((host, f) -> {
+					f.section(Lang.t("mods.hide_toasts"));
+					f.toggle(Lang.t("mods.hide_toasts_unverified_chat"), Lang.t("mods.hide_toasts_unverified_chat_desc"),
+							() -> c.hideUnverifiedChatToast, on -> c.hideUnverifiedChatToast = on);
+					f.toggle(Lang.t("mods.hide_toasts_tutorial"), Lang.t("mods.hide_toasts_tutorial_desc"),
+							() -> c.hideTutorialToasts, on -> c.hideTutorialToasts = on);
+					f.toggle(Lang.t("mods.hide_toasts_recipe"), Lang.t("mods.hide_toasts_recipe_desc"),
+							() -> c.hideRecipeToasts, on -> c.hideRecipeToasts = on);
+					f.toggle(Lang.t("mods.hide_toasts_advancement"), Lang.t("mods.hide_toasts_advancement_desc"),
+							() -> c.hideAdvancementToasts, on -> c.hideAdvancementToasts = on);
+					f.toggle(Lang.t("mods.hide_toasts_narrator"), Lang.t("mods.hide_toasts_narrator_desc"),
+							() -> c.hideNarratorToast, on -> c.hideNarratorToast = on);
+					f.toggle(Lang.t("mods.hide_toasts_system"), Lang.t("mods.hide_toasts_system_desc"),
+							() -> c.hideSystemToasts, on -> c.hideSystemToasts = on);
+				}));
 		out.add(new Mod("chestcounter", Lang.t("mods.chest_counter"), Lang.t("mods.chest_counter_description"), "items", Category.GAMEPLAY,
 				"chest counter container barrel shulker hopper count total stacks inventory")
 				.toggle(() -> c.containerCounter, on -> c.containerCounter = on)

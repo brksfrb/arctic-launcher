@@ -1071,5 +1071,19 @@
   "mods.zoom_key": "Zoom-Taste",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.zoom_sensitivity": "Zoom-Empfindlichkeit"
+  "mods.zoom_sensitivity": "Zoom-Empfindlichkeit",
+  "mods.hide_toasts": "Pop-ups ausblenden",
+  "mods.hide_toasts_description": "Mojang-Warnungen und Vanilla-Pop-up-Benachrichtigungen ausblenden.",
+  "mods.hide_toasts_unverified_chat": "Unverifizierter-Chat-Warnung",
+  "mods.hide_toasts_unverified_chat_desc": "Blendet die Warnung \"Chatnachrichten können nicht verifiziert werden\" aus.",
+  "mods.hide_toasts_tutorial": "Tutorial-Hinweise",
+  "mods.hide_toasts_tutorial_desc": "Blendet Bewegungs- und Crafting-Tutorial-Pop-ups aus.",
+  "mods.hide_toasts_recipe": "Freigeschaltete Rezepte",
+  "mods.hide_toasts_recipe_desc": "Blendet \"Neue Rezepte freigeschaltet!\"-Pop-ups aus.",
+  "mods.hide_toasts_advancement": "Fortschritte",
+  "mods.hide_toasts_advancement_desc": "Blendet Fortschritts-Pop-ups aus.",
+  "mods.hide_toasts_narrator": "Erzähler-Hinweis",
+  "mods.hide_toasts_narrator_desc": "Blendet das Erzähler-Ein/Aus-Pop-up aus.",
+  "mods.hide_toasts_system": "Weitere Systemwarnungen",
+  "mods.hide_toasts_system_desc": "Blendet andere Mojang-Systemhinweise aus."
 }
