@@ -214,5 +214,6 @@
   "social.your_code": "Ваш код",
   "social.your_friend_code_give_it_to_people_so_they": "Ваш код друга: дайте его людям, чтобы они могли вас добавить",
   "social.your_invite_code": "Ваш код приглашения",
-  "social.your_server_list_couldnt_be_read": "Не удалось прочитать список серверов: {e}"
+  "social.your_server_list_couldnt_be_read": "Не удалось прочитать список серверов: {e}",
+  "social.manage_profile_and_discord": "Manage linked accounts & Discord →"
 }

@@ -601,6 +601,136 @@ impl ArcticApp {
         });
     }
 
+    /// Discord linking, linked Minecraft accounts, and offline profile recovery — shown in the Accounts tab.
+    pub(crate) fn profile_links_card(&mut self, ui: &mut egui::Ui) {
+        let p = self.palette();
+        let Some(_account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
+            return;
+        };
+        let profile = match &self.friends.view {
+            Some(Ok((profile, _))) => Some(profile.clone()),
+            _ => None,
+        };
+        if profile.is_none() && self.friends.discord_login.is_none() {
+            return;
+        }
+        theme::card(p).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new(t!("accounts.discord_and_linked_accounts"))
+                    .size(16.0)
+                    .strong()
+                    .color(p.text),
+            );
+            ui.add_space(4.0);
+            self.friends.show_discord_login(ui, p);
+            let Some(profile) = profile else {
+                return;
+            };
+            ui.label(RichText::new(t!("social.discord")).small().color(p.muted));
+            match &profile.discord {
+                Some(name) => {
+                    crate::widgets::row(ui, |ui| {
+                        ui.label(RichText::new(tf!("social.linked_to", name = name)).color(p.text));
+                        if widgets::button(ui, p, None, t!("social.unlink"), false)
+                            .on_hover_text(t!("social.this_profile_can_no_longer_be_restored_with"))
+                            .clicked()
+                        {
+                            self.friend_act(FriendAction::DiscordUnlink);
+                        }
+                    });
+                }
+                None => {
+                    ui.label(
+                        RichText::new(t!("social.link_your_discord_to_get_this_profile_back"))
+                            .small()
+                            .color(p.muted),
+                    );
+                    if ui
+                        .add_enabled_ui(!self.friends.busy(), |ui| {
+                            widgets::button(
+                                ui,
+                                p,
+                                Some(Icon::Plus),
+                                t!("social.link_discord"),
+                                false,
+                            )
+                        })
+                        .inner
+                        .clicked()
+                    {
+                        self.start_discord_login(DiscordAction::Link);
+                    }
+                }
+            }
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(t!("social.accounts_on_this_profile"))
+                    .small()
+                    .color(p.muted),
+            );
+            let linked: HashSet<&str> = profile.accounts.iter().map(|a| a.uuid.as_str()).collect();
+            let mut unlink = None;
+            for a in &profile.accounts {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&a.name).color(p.text));
+                    if profile.accounts.len() > 1
+                        && widgets::icon_button(
+                            ui,
+                            p,
+                            Icon::Close,
+                            t!("social.unlink_it_keeps_no_friends"),
+                        )
+                        .clicked()
+                    {
+                        unlink = Some(a.uuid.clone());
+                    }
+                });
+            }
+            let others: Vec<arctic_core::auth::Account> = self
+                .accounts
+                .accounts
+                .iter()
+                .filter(|a| !linked.contains(a.uuid.as_str()))
+                .cloned()
+                .collect();
+            let mut link = None;
+            for a in others {
+                crate::widgets::row(ui, |ui| {
+                    ui.label(RichText::new(&a.username).color(p.muted));
+                    if widgets::button(
+                        ui,
+                        p,
+                        Some(Icon::Plus),
+                        t!("social.link_to_this_profile"),
+                        false,
+                    )
+                    .on_hover_text(t!("social.its_friends_move_here_too"))
+                    .clicked()
+                    {
+                        link = Some(a.clone());
+                    }
+                });
+            }
+            if let Some(uuid) = unlink {
+                self.friend_act(FriendAction::Unlink(uuid));
+            }
+            if let Some(a) = link {
+                self.friend_act(FriendAction::Link(a));
+            }
+            #[cfg(feature = "offline-accounts")]
+            let offline = profile
+                .accounts
+                .iter()
+                .any(|a| a.uuid.as_bytes().get(12) != Some(&b'4'));
+            #[cfg(feature = "offline-accounts")]
+            if offline {
+                ui.add_space(8.0);
+                self.recovery_section(ui, &profile);
+            }
+        });
+    }
+
     fn profile_settings(&mut self, ui: &mut egui::Ui, profile: &Profile) {
         let p = self.palette();
         egui::Frame::new()
@@ -655,113 +785,16 @@ impl ArcticApp {
                     self.friend_act(FriendAction::Update(None, s));
                 }
                 ui.add_space(8.0);
-                ui.label(RichText::new(t!("social.discord")).small().color(p.muted));
-                match &profile.discord {
-                    Some(name) => {
-                        crate::widgets::row(ui, |ui| {
-                            ui.label(
-                                RichText::new(tf!("social.linked_to", name = name)).color(p.text),
-                            );
-                            if widgets::button(ui, p, None, t!("social.unlink"), false)
-                                .on_hover_text(t!(
-                                    "social.this_profile_can_no_longer_be_restored_with"
-                                ))
-                                .clicked()
-                            {
-                                self.friend_act(FriendAction::DiscordUnlink);
-                            }
-                        });
-                    }
-                    None => {
-                        ui.label(
-                            RichText::new(t!("social.link_your_discord_to_get_this_profile_back"))
-                                .small()
-                                .color(p.muted),
-                        );
-                        if ui
-                            .add_enabled_ui(!self.friends.busy(), |ui| {
-                                widgets::button(
-                                    ui,
-                                    p,
-                                    Some(Icon::Plus),
-                                    t!("social.link_discord"),
-                                    false,
-                                )
-                            })
-                            .inner
-                            .clicked()
-                        {
-                            self.start_discord_login(DiscordAction::Link);
-                        }
-                    }
-                }
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new(t!("social.accounts_on_this_profile"))
-                        .small()
-                        .color(p.muted),
-                );
-                let linked: HashSet<&str> =
-                    profile.accounts.iter().map(|a| a.uuid.as_str()).collect();
-                let mut unlink = None;
-                for a in &profile.accounts {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(&a.name).color(p.text));
-                        if profile.accounts.len() > 1
-                            && widgets::icon_button(
-                                ui,
-                                p,
-                                Icon::Close,
-                                t!("social.unlink_it_keeps_no_friends"),
-                            )
-                            .clicked()
-                        {
-                            unlink = Some(a.uuid.clone());
-                        }
-                    });
-                }
-                let others: Vec<arctic_core::auth::Account> = self
-                    .accounts
-                    .accounts
-                    .iter()
-                    .filter(|a| !linked.contains(a.uuid.as_str()))
-                    .cloned()
-                    .collect();
-                let mut link = None;
-                for a in others {
-                    crate::widgets::row(ui, |ui| {
-                        ui.label(RichText::new(&a.username).color(p.muted));
-                        if widgets::button(
-                            ui,
-                            p,
-                            Some(Icon::Plus),
-                            t!("social.link_to_this_profile"),
-                            false,
-                        )
-                        .on_hover_text(t!("social.its_friends_move_here_too"))
-                        .clicked()
-                        {
-                            link = Some(a.clone());
-                        }
-                    });
-                }
-                if let Some(uuid) = unlink {
-                    self.friend_act(FriendAction::Unlink(uuid));
-                }
-                if let Some(a) = link {
-                    self.friend_act(FriendAction::Link(a));
-                }
-                // Offline accounts live on this PC: a recovery code moves
-                // them (and this profile) to another one.
-                #[cfg(feature = "offline-accounts")]
-                let offline = profile
-                    .accounts
-                    .iter()
-                    .any(|a| a.uuid.as_bytes().get(12) != Some(&b'4'));
-                #[cfg(feature = "offline-accounts")]
-                if offline {
-                    ui.add_space(8.0);
-                    self.recovery_section(ui, profile);
+                if widgets::button(
+                    ui,
+                    p,
+                    Some(Icon::User),
+                    t!("social.manage_profile_and_discord"),
+                    false,
+                )
+                .clicked()
+                {
+                    self.tab = crate::app::Tab::Accounts;
                 }
             });
     }

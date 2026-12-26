@@ -116,5 +116,11 @@
   "accounts.your_password": "Twoje hasło",
   "accounts.offline_prompt_title": "Połącz darmowe konto Arctic",
   "accounts.offline_prompt_body": "Twoje konto offline może od razu grać z odznaką Arctic. Utwórz darmowe konto Arctic lub zaloguj się, aby odblokować kosmetyki, własne skiny i peleryny, znajomych oraz synchronizację w chmurze — konta Microsoft mają to automatycznie.",
-  "accounts.not_now": "Nie teraz"
+  "accounts.not_now": "Nie teraz",
+  "accounts.discord_and_linked_accounts": "Discord & Linked Accounts",
+  "accounts.status_full_access": "Full Access",
+  "accounts.status_full_access_tip": "Cosmetics, custom skins/capes, friends, and Arctic badge are enabled on this account.",
+  "accounts.status_local_only": "Local Only",
+  "accounts.status_local_only_tip": "Offline/Guest account: sign in to a free Arctic Account above to unlock cosmetics, skins/capes, and friends.",
+  "accounts.arctic_account_pitch_microsoft": "Your Microsoft account already gets cosmetics, friends & badges automatically. Sign in to an optional Arctic Account to sync settings or link multiple Minecraft accounts."
 }

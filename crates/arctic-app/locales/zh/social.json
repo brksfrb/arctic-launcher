@@ -212,5 +212,6 @@
   "social.your_code": "你的代码",
   "social.your_friend_code_give_it_to_people_so_they": "你的好友代码：把它给别人，他们就能添加你",
   "social.your_invite_code": "你的邀请码",
-  "social.your_server_list_couldnt_be_read": "无法读取你的服务器列表：{e}"
+  "social.your_server_list_couldnt_be_read": "无法读取你的服务器列表：{e}",
+  "social.manage_profile_and_discord": "Manage linked accounts & Discord →"
 }

@@ -8,7 +8,7 @@ use crate::art::icons::{self, Icon};
 use crate::toasts::Kind;
 use crate::widgets;
 use crate::{t, tf};
-const CARD: [f32; 2] = [236.0, 96.0];
+const CARD: [f32; 2] = [258.0, 96.0];
 
 impl ArcticApp {
     pub(crate) fn accounts_tab(&mut self, ui: &mut egui::Ui) {
@@ -20,6 +20,8 @@ impl ArcticApp {
             t!("accounts.click_an_account_to_play_as_it_sign_ins_stay"),
         );
         self.arctic_card(ui);
+        ui.add_space(10.0);
+        self.profile_links_card(ui);
         ui.add_space(14.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(14.0, 14.0);
@@ -78,10 +80,9 @@ impl ArcticApp {
         } else {
             (t!("accounts.offline"), p.muted)
         };
-        let badge_rect = egui::Rect::from_min_size(
-            rect.left_top() + vec2(90.0, 48.0),
-            vec2(if account.is_microsoft() { 74.0 } else { 56.0 }, 20.0),
-        );
+        let type_w = if account.is_microsoft() { 70.0 } else { 54.0 };
+        let badge_rect =
+            egui::Rect::from_min_size(rect.left_top() + vec2(90.0, 48.0), vec2(type_w, 20.0));
         painter.rect_filled(
             badge_rect,
             CornerRadius::same(255),
@@ -94,6 +95,49 @@ impl ArcticApp {
             FontId::proportional(11.5),
             color,
         );
+        // Second pill: makes Arctic feature access crystal clear at a glance.
+        let full_access = account.is_microsoft() || account.arctic.is_some();
+        let (access_label, access_col, access_tip) = if full_access {
+            (
+                t!("accounts.status_full_access"),
+                p.accent,
+                t!("accounts.status_full_access_tip"),
+            )
+        } else {
+            (
+                t!("accounts.status_local_only"),
+                p.muted,
+                t!("accounts.status_local_only_tip"),
+            )
+        };
+        let access_font = FontId::proportional(11.0);
+        let access_tw = painter
+            .layout_no_wrap(access_label.to_owned(), access_font.clone(), access_col)
+            .size()
+            .x;
+        let access_rect = egui::Rect::from_min_size(
+            rect.left_top() + vec2(90.0 + type_w + 6.0, 48.0),
+            vec2(
+                (access_tw + 14.0).min(rect.right() - (rect.left() + 90.0 + type_w + 12.0)),
+                20.0,
+            ),
+        );
+        if access_rect.width() >= 36.0 {
+            painter.rect_filled(
+                access_rect,
+                CornerRadius::same(255),
+                access_col.gamma_multiply(0.15),
+            );
+            painter.text(
+                access_rect.center(),
+                Align2::CENTER_CENTER,
+                access_label,
+                access_font,
+                access_col,
+            );
+            ui.interact(access_rect, response.id.with("access_pill"), Sense::hover())
+                .on_hover_text(access_tip);
+        }
         let warning_clicked = note.is_some_and(|note| {
             let center = rect.left_top() + vec2(178.0, 58.0);
             let warning = egui::Rect::from_center_size(center, vec2(20.0, 20.0));

@@ -117,19 +117,7 @@ impl ArcticApp {
         };
         let arctic_desc = arctic.as_ref().map(|(_, d)| d.clone()).unwrap_or_default();
         #[cfg_attr(not(feature = "offline-accounts"), allow(unused_mut))]
-        let mut options = Vec::new();
-        if let Some((title, _)) = arctic
-            && !self.arctic.busy
-        {
-            options.push((
-                Choice::Arctic,
-                Icon::Star,
-                title,
-                arctic_desc.as_str(),
-                None,
-            ));
-        }
-        options.extend([
+        let mut options = vec![
             (
                 Choice::Browser,
                 Icon::External,
@@ -144,7 +132,18 @@ impl ArcticApp {
                 t!("play.enter_a_short_code_on_any_device"),
                 ms_note,
             ),
-        ]);
+        ];
+        if let Some((title, _)) = arctic
+            && !self.arctic.busy
+        {
+            options.push((
+                Choice::Arctic,
+                Icon::Star,
+                title,
+                arctic_desc.as_str(),
+                None,
+            ));
+        }
         #[cfg(feature = "offline-accounts")]
         if self.arctic.info.is_none() {
             options.push((

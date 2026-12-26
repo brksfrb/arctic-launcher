@@ -212,5 +212,6 @@
   "social.your_code": "Seu código",
   "social.your_friend_code_give_it_to_people_so_they": "Seu código de amigo: dê às pessoas para que elas possam adicionar você",
   "social.your_invite_code": "Seu código de convite",
-  "social.your_server_list_couldnt_be_read": "Não foi possível ler sua lista de servidores: {e}"
+  "social.your_server_list_couldnt_be_read": "Não foi possível ler sua lista de servidores: {e}",
+  "social.manage_profile_and_discord": "Manage linked accounts & Discord →"
 }

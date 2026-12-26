@@ -212,5 +212,6 @@
   "social.your_code": "Code mo",
   "social.your_friend_code_give_it_to_people_so_they": "Friend code mo: ibigay sa mga tao para maidagdag ka nila",
   "social.your_invite_code": "Invite code mo",
-  "social.your_server_list_couldnt_be_read": "Hindi mabasa ang server list mo: {e}"
+  "social.your_server_list_couldnt_be_read": "Hindi mabasa ang server list mo: {e}",
+  "social.manage_profile_and_discord": "Manage linked accounts & Discord →"
 }

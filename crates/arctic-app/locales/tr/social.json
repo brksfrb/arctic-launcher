@@ -212,5 +212,6 @@
   "social.your_code": "Kodun",
   "social.your_friend_code_give_it_to_people_so_they": "Arkadaş kodun: seni ekleyebilmeleri için insanlara ver",
   "social.your_invite_code": "Davet kodun",
-  "social.your_server_list_couldnt_be_read": "Sunucu listen okunamadı: {e}"
+  "social.your_server_list_couldnt_be_read": "Sunucu listen okunamadı: {e}",
+  "social.manage_profile_and_discord": "Bağlı hesapları ve Discord'u yönet →"
 }

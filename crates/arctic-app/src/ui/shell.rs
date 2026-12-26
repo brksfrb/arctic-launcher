@@ -192,7 +192,7 @@ impl ArcticApp {
         if p.glass && !self.software_gl {
             crate::glass::note_panes(&ctx, &[p.card_fill, p.nav_fill]);
         }
-        self.friends_tick(now, self.tab == Tab::Together);
+        self.friends_tick(now, self.tab == Tab::Together || self.tab == Tab::Accounts);
         self.arctic_tick(now, &ctx);
         self.skin_access_tick(&ctx);
         self.chat_tick(now, self.tab == Tab::Together);

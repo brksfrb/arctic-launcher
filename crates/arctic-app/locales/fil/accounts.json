@@ -116,5 +116,11 @@
   "accounts.your_password": "Iyong password",
   "accounts.offline_prompt_title": "Mag-link ng libreng Arctic Account",
   "accounts.offline_prompt_body": "Makakapaglaro agad ang offline account mo na may Arctic badge. Gumawa o mag-sign in sa libreng Arctic Account para ma-unlock ang mga cosmetic, custom na skin at cape, kaibigan, at cloud sync — awtomatiko na itong kasama sa mga Microsoft account.",
-  "accounts.not_now": "Hindi muna"
+  "accounts.not_now": "Hindi muna",
+  "accounts.discord_and_linked_accounts": "Discord & Linked Accounts",
+  "accounts.status_full_access": "Full Access",
+  "accounts.status_full_access_tip": "Cosmetics, custom skins/capes, friends, and Arctic badge are enabled on this account.",
+  "accounts.status_local_only": "Local Only",
+  "accounts.status_local_only_tip": "Offline/Guest account: sign in to a free Arctic Account above to unlock cosmetics, skins/capes, and friends.",
+  "accounts.arctic_account_pitch_microsoft": "Your Microsoft account already gets cosmetics, friends & badges automatically. Sign in to an optional Arctic Account to sync settings or link multiple Minecraft accounts."
 }

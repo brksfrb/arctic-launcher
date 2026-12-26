@@ -212,5 +212,6 @@
   "social.your_code": "あなたのコード",
   "social.your_friend_code_give_it_to_people_so_they": "あなたのフレンドコード。相手に教えると追加してもらえます",
   "social.your_invite_code": "あなたの招待コード",
-  "social.your_server_list_couldnt_be_read": "サーバーリストを読み込めませんでした: {e}"
+  "social.your_server_list_couldnt_be_read": "サーバーリストを読み込めませんでした: {e}",
+  "social.manage_profile_and_discord": "Manage linked accounts & Discord →"
 }

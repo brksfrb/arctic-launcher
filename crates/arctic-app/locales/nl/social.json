@@ -212,5 +212,6 @@
   "social.your_code": "Je code",
   "social.your_friend_code_give_it_to_people_so_they": "Je vriendcode: geef hem aan mensen zodat ze je kunnen toevoegen",
   "social.your_invite_code": "Je uitnodigingscode",
-  "social.your_server_list_couldnt_be_read": "Je serverlijst kon niet worden gelezen: {e}"
+  "social.your_server_list_couldnt_be_read": "Je serverlijst kon niet worden gelezen: {e}",
+  "social.manage_profile_and_discord": "Manage linked accounts & Discord →"
 }

@@ -116,5 +116,11 @@
   "accounts.your_password": "Parolan",
   "accounts.offline_prompt_title": "Ücretsiz Arctic Hesabı Bağla",
   "accounts.offline_prompt_body": "Çevrimdışı hesabınla Arctic rozetiyle hemen oynayabilirsin. Kozmetikler, özel skin ve pelerinler, arkadaşlar ve bulut eşitleme için ücretsiz bir Arctic Hesabı oluştur veya giriş yap — Microsoft hesaplarında bunlar zaten otomatik olarak açıktır.",
-  "accounts.not_now": "Şimdi değil"
+  "accounts.not_now": "Şimdi değil",
+  "accounts.discord_and_linked_accounts": "Discord ve Bağlı Hesaplar",
+  "accounts.status_full_access": "Tam Erişim",
+  "accounts.status_full_access_tip": "Bu hesapta kozmetikler, özel skin/pelerinler, arkadaşlar ve Arctic rozeti aktiftir.",
+  "accounts.status_local_only": "Yalnızca Yerel",
+  "accounts.status_local_only_tip": "Çevrimdışı/Misafir hesap: kozmetik, skin/pelerin ve arkadaşlar için yukarıdan ücretsiz bir Arctic Hesabı ile giriş yapın.",
+  "accounts.arctic_account_pitch_microsoft": "Microsoft hesabınız zaten kozmetik, arkadaş ve rozetlere otomatik olarak erişir. Ayarları eşitlemek veya birden fazla hesabı bağlamak için isteğe bağlı Arctic Hesabına giriş yapabilirsiniz."
 }

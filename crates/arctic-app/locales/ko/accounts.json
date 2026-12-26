@@ -116,5 +116,11 @@
   "accounts.your_password": "비밀번호",
   "accounts.offline_prompt_title": "무료 Arctic 계정 연결",
   "accounts.offline_prompt_body": "오프라인 계정도 Arctic 배지와 함께 바로 플레이할 수 있습니다. 무료 Arctic 계정을 만들거나 로그인하여 코스메틱, 커스텀 스킨 및 망토, 친구, 클라우드 동기화를 사용해 보세요. Microsoft 계정은 자동으로 포함됩니다.",
-  "accounts.not_now": "나중에"
+  "accounts.not_now": "나중에",
+  "accounts.discord_and_linked_accounts": "Discord & Linked Accounts",
+  "accounts.status_full_access": "Full Access",
+  "accounts.status_full_access_tip": "Cosmetics, custom skins/capes, friends, and Arctic badge are enabled on this account.",
+  "accounts.status_local_only": "Local Only",
+  "accounts.status_local_only_tip": "Offline/Guest account: sign in to a free Arctic Account above to unlock cosmetics, skins/capes, and friends.",
+  "accounts.arctic_account_pitch_microsoft": "Your Microsoft account already gets cosmetics, friends & badges automatically. Sign in to an optional Arctic Account to sync settings or link multiple Minecraft accounts."
 }

@@ -1638,7 +1638,12 @@ impl ArcticApp {
                         .strong()
                         .color(p.text),
                 );
-                self.arctic_access_notice(ui, Access::Guest, t!("accounts.arctic_account_pitch"));
+                let pitch = if self.accounts.active().is_some_and(|a| a.is_microsoft()) {
+                    t!("accounts.arctic_account_pitch_microsoft")
+                } else {
+                    t!("accounts.arctic_account_pitch")
+                };
+                self.arctic_access_notice(ui, Access::Guest, pitch);
             });
             return;
         };

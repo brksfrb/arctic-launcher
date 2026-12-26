@@ -212,5 +212,6 @@
   "social.your_code": "내 코드",
   "social.your_friend_code_give_it_to_people_so_they": "내 친구 코드: 다른 사람에게 주면 나를 추가할 수 있습니다",
   "social.your_invite_code": "내 초대 코드",
-  "social.your_server_list_couldnt_be_read": "서버 목록을 읽을 수 없습니다: {e}"
+  "social.your_server_list_couldnt_be_read": "서버 목록을 읽을 수 없습니다: {e}",
+  "social.manage_profile_and_discord": "Manage linked accounts & Discord →"
 }
