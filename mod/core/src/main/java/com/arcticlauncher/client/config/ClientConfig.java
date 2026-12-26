@@ -472,6 +472,10 @@ public final class ClientConfig {
 
 	/** The Menu Editor: an Edit Menu button on the title and pause screens, and the changes made with it. */
 	public boolean menuEditor;
+	/** Show a compact pencil icon on Title and Pause screens to open the Menu Editor quickly. */
+	public boolean menuEditorPencil;
+	/** Corner for the quick-edit pencil icon: 0 = Top Left, 1 = Top Right, 2 = Bottom Left, 3 = Bottom Right. */
+	public int menuEditorCorner;
 	/** What was changed on each menu ("title", "pause"), by button (see MenuCustomizer). */
 	public Map<String, Map<String, MenuTweak>> menuButtons = new LinkedHashMap<String, Map<String, MenuTweak>>();
 	/** Saved menu layouts, by name. */

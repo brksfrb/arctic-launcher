@@ -7,6 +7,7 @@ import com.arcticlauncher.client.SearchKey;
 import com.arcticlauncher.client.ui.KeyButton;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.style.Style;
+import com.arcticlauncher.client.ui.Button;
 import com.arcticlauncher.client.ui.Label;
 
 /**
@@ -67,10 +68,25 @@ final class SettingsTab implements MenuTab {
 			f.toggle(Lang.t("mods.loading_screen"), Lang.t("mods.loading_screen_hint"), () -> c.arcticLoadingScreen, on -> c.arcticLoadingScreen = on);
 		}
 
+		f.section(Lang.t("mods.menu_editor"));
 		f.toggle(Lang.t("mods.menu_editor"), Lang.t("mods.menu_editor_hint"), () -> c.menuEditor, on -> {
 			c.menuEditor = on;
 			MenuCustomizer.changed();
 		});
+		int btnGap = 8;
+		int halfW = (f.w - btnGap) / 2;
+		int btnY = f.row(26);
+		f.put(new Button(Lang.t("mods.edit_title_screen"), () -> MenuCustomizer.openStandalone(MenuCustomizer.TITLE)), x, btnY, halfW, 22);
+		f.put(new Button(Lang.t("mods.edit_pause_menu"), () -> MenuCustomizer.openStandalone(MenuCustomizer.PAUSE)), x + halfW + btnGap, btnY, f.w - halfW - btnGap, 22);
+		f.toggle(Lang.t("mods.menu_editor_pencil"), Lang.t("mods.menu_editor_pencil_hint"), () -> c.menuEditorPencil, on -> {
+			c.menuEditorPencil = on;
+			MenuCustomizer.changed();
+		});
+		f.choice(Lang.t("mods.menu_editor_corner"), Lang.all("mods.corner_top_left", "mods.corner_top_right", "mods.corner_bottom_left", "mods.corner_bottom_right"),
+				() -> c.menuEditorCorner, i -> {
+					c.menuEditorCorner = i;
+					MenuCustomizer.changed();
+				});
 
 		f.section(Lang.t("mods.controls"));
 		f.key(Lang.t("mods.menu_key"), Lang.t("mods.also_in_minecrafts_controls_under_arctic_esc_restores"),

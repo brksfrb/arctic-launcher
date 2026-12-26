@@ -1094,5 +1094,14 @@
   "mods.music_prev_key": "Önceki şarkı tuşu",
   "mods.music_prev_key_desc": "Önceki şarkıya döner.",
   "mods.effects_compact": "Kompakt mod (simge ve süre)",
-  "mods.effects_compact_desc": "Efekt adı olmadan yalnızca iksir simgesini ve kalan süreyi gösterir."
+  "mods.effects_compact_desc": "Efekt adı olmadan yalnızca iksir simgesini ve kalan süreyi gösterir.",
+  "mods.edit_title_screen": "Ana Menüyü Düzenle",
+  "mods.edit_pause_menu": "Duraklatma Menüsünü Düzenle",
+  "mods.menu_editor_pencil": "Hızlı düzenleme kalem simgesi",
+  "mods.menu_editor_pencil_hint": "Ana menü ve duraklatma menüsünün köşesinde küçük bir kalem simgesi gösterir.",
+  "mods.menu_editor_corner": "Kalem simgesi köşesi",
+  "mods.corner_top_left": "Sol Üst",
+  "mods.corner_top_right": "Sağ Üst",
+  "mods.corner_bottom_left": "Sol Alt",
+  "mods.corner_bottom_right": "Sağ Alt"
 }

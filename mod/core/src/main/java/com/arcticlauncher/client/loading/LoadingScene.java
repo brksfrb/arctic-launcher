@@ -324,6 +324,8 @@ public final class LoadingScene {
 		}
 		float size = LoadingArt.BRAND_SIZE * (1f + .025f * breath);
 		float cell = size * art.cellW[LoadingArt.BRAND] / (art.cellW[LoadingArt.BRAND] - 4f);
+		// Soft translucent dark circle behind the snowflake so it stays crisp against the aurora.
+		sprite(LoadingArt.GLOW, cx, cy, size * 1.65f, 0f, 0xFF04080F, .56f);
 		sprite(LoadingArt.BRAND, cx, cy, cell, brandTurn, WHITE, 1f);
 
 		int mid = Math.round(cx * s);

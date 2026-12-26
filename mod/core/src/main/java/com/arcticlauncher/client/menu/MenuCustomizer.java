@@ -61,6 +61,16 @@ public final class MenuCustomizer {
 		return c != null && c.menuEditor;
 	}
 
+	public static boolean showPencil() {
+		ClientConfig c = ArcticClient.config();
+		return c != null && c.menuEditor && c.menuEditorPencil;
+	}
+
+	public static int pencilCorner() {
+		ClientConfig c = ArcticClient.config();
+		return c == null ? 0 : Math.max(0, Math.min(3, c.menuEditorCorner));
+	}
+
 	/** Goes up with every change, so a screen knows to lay itself out again. */
 	public static int revision() {
 		return revision;
@@ -246,6 +256,62 @@ public final class MenuCustomizer {
 	public static void open(String menu, List<MenuButton> buttons, int sw, int sh) {
 		askedAt = 0;
 		opening = new MenuEditor(menu, buttons, sw, sh);
+	}
+
+	private static final Map<String, List<MenuButton>> SNAPSHOTS = new HashMap<String, List<MenuButton>>();
+	private static final Map<String, int[]> SNAPSHOT_SIZES = new HashMap<String, int[]>();
+
+	/** Remembers the real buttons laid out on a Title or Pause screen so standalone editing uses them. */
+	public static void remember(String menu, List<MenuButton> buttons, int sw, int sh) {
+		if (menu == null || buttons == null || buttons.isEmpty() || sw <= 0 || sh <= 0) {
+			return;
+		}
+		SNAPSHOTS.put(menu, new ArrayList<MenuButton>(buttons));
+		SNAPSHOT_SIZES.put(menu, new int[] {sw, sh});
+	}
+
+	/** Opens the Menu Editor for Title or Pause directly from Settings without needing to be on that screen. */
+	public static void openStandalone(String menu) {
+		ClientConfig c = ArcticClient.config();
+		if (c != null && !c.menuEditor) {
+			c.menuEditor = true;
+			ArcticClient.saveConfig();
+			changed();
+		}
+		List<MenuButton> buttons = SNAPSHOTS.get(menu);
+		int[] size = SNAPSHOT_SIZES.get(menu);
+		if (buttons == null || buttons.isEmpty() || size == null) {
+			int sw = 427;
+			int sh = 240;
+			buttons = defaultButtons(menu, sw, sh);
+			size = new int[] {sw, sh};
+		}
+		ArcticClient.platform().openPage(new MenuEditor(menu, new ArrayList<MenuButton>(buttons), size[0], size[1]));
+	}
+
+	private static List<MenuButton> defaultButtons(String menu, int sw, int sh) {
+		List<MenuButton> out = new ArrayList<MenuButton>();
+		int cx = sw / 2;
+		if (PAUSE.equals(menu)) {
+			int y = sh / 4 + 8;
+			out.add(MenuButton.text("menu.returnToGame", "Back to Game", cx - 102, y, 204, 20)); // i18n-ignore
+			out.add(MenuButton.text("gui.advancements", "Advancements", cx - 102, y + 24, 98, 20)); // i18n-ignore
+			out.add(MenuButton.text("gui.stats", "Statistics", cx + 4, y + 24, 98, 20)); // i18n-ignore
+			out.add(MenuButton.text("menu.options", "Options...", cx - 102, y + 48, 98, 20)); // i18n-ignore
+			out.add(MenuButton.text(HUB, ArcticClient.hubLabel(), cx + 4, y + 48, 98, 20));
+			out.add(MenuButton.text("menu.disconnect", "Disconnect", cx - 102, y + 72, 204, 20)); // i18n-ignore
+		} else {
+			int y = sh / 4 + 48;
+			out.add(MenuButton.text("menu.singleplayer", "Singleplayer", cx - 100, y, 200, 20)); // i18n-ignore
+			out.add(MenuButton.text("menu.multiplayer", "Multiplayer", cx - 100, y + 24, 200, 20)); // i18n-ignore
+			out.add(MenuButton.text("menu.online", "Minecraft Realms", cx - 100, y + 48, 200, 20)); // i18n-ignore
+			out.add(MenuButton.text(HUB, ArcticClient.hubLabel(), cx - 100, y + 72, 200, 20));
+			out.add(MenuButton.text("menu.options", "Options...", cx - 100, y + 96, 98, 20)); // i18n-ignore
+			out.add(MenuButton.text("menu.quit", "Quit Game", cx + 2, y + 96, 98, 20)); // i18n-ignore
+			out.add(MenuButton.picture("options.language", "Language", cx - 124, y + 96, 20, 20, true)); // i18n-ignore
+			out.add(MenuButton.picture("options.accessibility", "Accessibility", cx + 104, y + 96, 20, 20, true)); // i18n-ignore
+		}
+		return out;
 	}
 
 	public static void tick() {

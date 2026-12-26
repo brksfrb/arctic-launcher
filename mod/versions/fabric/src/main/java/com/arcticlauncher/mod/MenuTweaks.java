@@ -125,6 +125,7 @@ public final class MenuTweaks {
 			buttons.add(icon(w) ? MenuButton.picture(IDS.get(w), label, x, y, width, height, fixedSize(w))
 					: MenuButton.text(IDS.get(w), label, x, y, width, height));
 		}
+		MenuCustomizer.remember(menu, buttons, screen.width, screen.height);
 		MenuCustomizer.open(menu, buttons, screen.width, screen.height);
 	}
 

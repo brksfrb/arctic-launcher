@@ -83,7 +83,7 @@ abstract class PauseScreenMixin extends Screen {
 				//#endif
 			}
 			//#endif
-			if (com.arcticlauncher.client.menu.MenuCustomizer.enabled()) addRenderableWidget(ArcticButton.createEdit(this));
+			if (com.arcticlauncher.client.menu.MenuCustomizer.showPencil()) addRenderableWidget(ArcticButton.createEdit(this));
 		}
 	}
 

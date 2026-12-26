@@ -43,9 +43,9 @@ public final class ArcticButton {
 		return corner == null ? null : corner == 0 ? MenuCustomizer.REPLAYS : MenuCustomizer.EDIT_HUD;
 	}
 
-	/** Opens the Menu Editor on this screen. */
+	/** Opens the Menu Editor on this screen (compact corner pencil icon). */
 	public static Button createEdit(Screen screen) {
-		Button button = create(Lang.t("mods.edit_menu"), () -> MenuTweaks.edit(screen));
+		Button button = create("✎", () -> MenuTweaks.edit(screen)); // i18n-ignore
 		EDIT.add(button);
 		return button;
 	}
@@ -76,7 +76,7 @@ public final class ArcticButton {
 
 	public static void addActions(net.minecraft.client.gui.screens.Screen screen, java.util.function.Consumer<Button> add) {
 		add.accept(create());
-		if (screen instanceof TitleScreen && MenuCustomizer.enabled()) add.accept(createEdit(screen));
+		if (screen instanceof TitleScreen && MenuCustomizer.showPencil()) add.accept(createEdit(screen));
 		if (screen.getClass() == TitleScreen.class && ArcticClient.style() == Style.ARCTIC) {
 			if (ArcticClient.platform().hasFeatures()) {
 				Button hud = create(Lang.t("mods.edit_hud"), () -> ArcticClient.platform().openPage(new com.arcticlauncher.client.menu.HudEditor()));
@@ -203,17 +203,23 @@ public final class ArcticButton {
 
 	/** The Edit Menu button goes in the top right corner, beside whatever is there: it always shows, to undo the rest. */
 	private static void placeEdit(Screen screen, java.util.List<?> children) {
-		java.util.List<AbstractWidget> placed = new java.util.ArrayList<>();
 		Button edit = null;
 		for (Object child : children) {
-			if (edits(child)) edit = (Button) child;
-			else if (child instanceof AbstractWidget && Compat.visible((AbstractWidget) child)) placed.add((AbstractWidget) child);
+			if (edits(child)) {
+				edit = (Button) child;
+				break;
+			}
 		}
 		if (edit == null) return;
-		for (int slot = 0; slot < 4; slot++) {
-			if (titleCorner(screen, edit, slot, placed)) return;
-		}
-		if (!anywhere(screen, edit, placed)) bounds(edit, Math.max(0, screen.width - 82), 6, 76);
+		int size = 20;
+		int margin = 8;
+		int corner = MenuCustomizer.pencilCorner();
+		int x = (corner == 1 || corner == 3) ? Math.max(margin, screen.width - size - margin) : margin;
+		int y = (corner == 2 || corner == 3) ? Math.max(margin, screen.height - size - margin) : margin;
+		bounds(edit, x, y, size);
+		//#if MC >= 1.20.2
+		edit.setHeight(size);
+		//#endif
 	}
 
 	private static long layoutStamp(Screen screen, java.util.List<?> children) {

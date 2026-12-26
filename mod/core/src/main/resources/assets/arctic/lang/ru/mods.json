@@ -1094,5 +1094,14 @@
   "mods.music_prev_key": "Клавиша Предыдущий трек",
   "mods.music_prev_key_desc": "Вернуться к предыдущей песне.",
   "mods.effects_compact": "Компактный режим (иконка и таймер)",
-  "mods.effects_compact_desc": "Показывать только значок эффекта и оставшееся время."
+  "mods.effects_compact_desc": "Показывать только значок эффекта и оставшееся время.",
+  "mods.edit_title_screen": "Edit Title Screen",
+  "mods.edit_pause_menu": "Edit Pause Menu",
+  "mods.menu_editor_pencil": "Show quick-edit pencil icon",
+  "mods.menu_editor_pencil_hint": "Show a compact pencil icon in a corner of Title and Pause screens.",
+  "mods.menu_editor_corner": "Pencil icon corner",
+  "mods.corner_top_left": "Top Left",
+  "mods.corner_top_right": "Top Right",
+  "mods.corner_bottom_left": "Bottom Left",
+  "mods.corner_bottom_right": "Bottom Right"
 }

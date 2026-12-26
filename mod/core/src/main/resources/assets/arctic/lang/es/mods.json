@@ -1094,5 +1094,14 @@
   "mods.music_prev_key": "Tecla Canción anterior",
   "mods.music_prev_key_desc": "Vuelve a la canción anterior.",
   "mods.effects_compact": "Modo compacto (icono y tiempo)",
-  "mods.effects_compact_desc": "Muestra solo el icono de poción y el tiempo restante sin el nombre."
+  "mods.effects_compact_desc": "Muestra solo el icono de poción y el tiempo restante sin el nombre.",
+  "mods.edit_title_screen": "Edit Title Screen",
+  "mods.edit_pause_menu": "Edit Pause Menu",
+  "mods.menu_editor_pencil": "Show quick-edit pencil icon",
+  "mods.menu_editor_pencil_hint": "Show a compact pencil icon in a corner of Title and Pause screens.",
+  "mods.menu_editor_corner": "Pencil icon corner",
+  "mods.corner_top_left": "Top Left",
+  "mods.corner_top_right": "Top Right",
+  "mods.corner_bottom_left": "Bottom Left",
+  "mods.corner_bottom_right": "Bottom Right"
 }
