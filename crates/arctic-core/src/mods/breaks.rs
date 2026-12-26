@@ -68,6 +68,29 @@ fn needs_other_loader(a: &InstalledMod, loader: Option<&str>) -> bool {
     loader.is_some_and(|v| unmet(a, &loader_mod(v)))
 }
 
+/// Does `f` run on the Fabric Loader `loader`? Unknown (`None`) or unreadable counts as yes.
+pub(super) fn fits_loader(f: &InstalledMod, loader: Option<&str>) -> bool {
+    !needs_other_loader(f, loader)
+}
+
+/// Jars of `managed` (the files the launcher put in `mods_dir`) whose hard `depends.fabricloader`
+/// the Fabric Loader `loader` doesn't meet. Local only, no network; empty when the loader is
+/// unknown. A player's own jars are never listed.
+pub(super) fn loader_mismatched(
+    mods_dir: &Path,
+    managed: &[String],
+    loader: Option<&str>,
+) -> Vec<InstalledMod> {
+    if loader.is_none() || managed.is_empty() {
+        return Vec::new();
+    }
+    managed
+        .iter()
+        .filter_map(|file| crash_conflicts::read_jar(&mods_dir.join(file)))
+        .filter(|m| needs_other_loader(m, loader))
+        .collect()
+}
+
 /// `a` can't run next to `b`: it declares a break against it, or needs another version of it.
 pub(super) fn clashes(a: &InstalledMod, b: &InstalledMod) -> bool {
     declares(a, b) || unmet(a, b)

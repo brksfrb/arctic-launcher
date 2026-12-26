@@ -339,6 +339,7 @@ fn install_selected(
         loaders: &loaders,
         game_version,
     };
+    let mut dropped_ids: Vec<String> = Vec::new();
     let plan = match version_id {
         Some(id) => resolve::resolve_version(id, target, &installed, &source)?,
         None => {
@@ -352,6 +353,7 @@ fn install_selected(
                 &breaks::JarFacts::new(mods_dir),
             );
             apply_dropped(&dropped, game_version, mods_dir, index, progress, true);
+            dropped_ids = dropped.iter().map(|d| d.id.clone()).collect();
             plan
         }
     };
@@ -360,12 +362,26 @@ fn install_selected(
 
     download_all("Downloading mods", jobs, progress)?;
     finish_install(&current, &mods, mods_dir, index, progress)?;
+    disable_dependents_again(&dropped_ids, mods_dir, index);
     Ok(mods)
 }
 
 /// After the downloads: record the mods in the index, then move other copies
 /// of the same mods (old versions, hand-added jars) to the backup folder and
 /// drop them from the index too.
+/// What this install added may need a mod that was left out for a conflict (crash #1239):
+/// switched off the same reversible way, after the jars are in place. Local only.
+fn disable_dependents_again(gone: &[String], mods_dir: &Path, index: &Path) {
+    if gone.is_empty() {
+        return;
+    }
+    let game_dir = mods_dir.parent().unwrap_or(mods_dir);
+    let backup = duplicates::backup_root(index.parent().unwrap_or(mods_dir));
+    for (file, need) in conflict_dependents::disable(game_dir, mods_dir, &backup, gone) {
+        log::info!("{file} was turned off: it needs {need}, which was left out.");
+    }
+}
+
 fn finish_install(
     current: &ModIndex,
     mods: &[InstalledMod],
@@ -493,6 +509,7 @@ fn install_many_inner(
         mods_dir,
     );
     apply_dropped(&dropped, game_version, mods_dir, index, progress, true);
+    let dropped_ids: Vec<String> = dropped.iter().map(|d| d.id.clone()).collect();
     if plan.is_empty() {
         return Ok((Vec::new(), failed));
     }
@@ -517,6 +534,7 @@ fn install_many_inner(
         return Ok((mods, failed));
     }
     finish_install(&current, &mods, mods_dir, index, progress)?;
+    disable_dependents_again(&dropped_ids, mods_dir, index);
     Ok((mods, failed))
 }
 

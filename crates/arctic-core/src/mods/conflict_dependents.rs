@@ -128,6 +128,9 @@ pub(super) fn disable(
     backup: &Path,
     gone: &[String],
 ) -> Vec<(String, String)> {
+    if gone.is_empty() {
+        return Vec::new();
+    }
     let jars: Vec<Jar> = crate::crash_conflicts::scan(mods_dir)
         .iter()
         .map(|m| Jar::read(mods_dir, &m.file))
