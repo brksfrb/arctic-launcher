@@ -304,6 +304,7 @@ final class ModCatalog {
 							f.swatches(Lang.t("mods.text_color"), WATERMARK_COLORS, () -> c.watermarkColor, v -> c.watermarkColor = v);
 							f.toggle(Lang.t("mods.watermark_in_game"), Lang.t("mods.watermark_in_game_description"), () -> c.watermarkInGame, on -> c.watermarkInGame = on);
 							f.toggle(Lang.t("mods.watermark_in_menus"), Lang.t("mods.watermark_in_menus_description"), () -> c.watermarkInMenus, on -> c.watermarkInMenus = on);
+							f.toggle(Lang.t("mods.watermark_dim_in_chat"), Lang.t("mods.watermark_dim_in_chat_description"), () -> c.watermarkDimInChat, on -> c.watermarkDimInChat = on);
 						}
 						if ("nowplaying".equals(w.id)) {
 							f.section(Lang.t("mods.music"));

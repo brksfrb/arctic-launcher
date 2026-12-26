@@ -96,16 +96,25 @@ public final class Watermark extends HudWidget {
 		ClientConfig c = config();
 		int level = c == null ? 1 : Math.max(0, Math.min(2, c.watermarkOpacity));
 		int size = size();
-		g.texture("asset:watermark-" + (level + 1), 0, 0, size, size, 0, 0, 64, 64, 64, 64);
-		String label = label();
-		if (!label.isEmpty()) {
-			float scale = textScale();
-			int color = com.arcticlauncher.client.gfx.Draw.alpha(c.watermarkColor | 0xFF000000, 0.35f + 0.25f * level);
-			g.push();
-			g.translate(size + GAP, (size - 8 * scale) / 2f);
-			g.scale(scale);
-			g.text(label, 0, 0, color, false);
-			g.pop();
+		boolean dim = !preview && c != null && c.watermarkDimInChat
+				&& com.arcticlauncher.client.feature.NowPlaying.chatHoverActive;
+		float prevOp = dim ? g.opacity(0.20f) : -1f;
+		try {
+			g.texture("asset:watermark-" + (level + 1), 0, 0, size, size, 0, 0, 64, 64, 64, 64);
+			String label = label();
+			if (!label.isEmpty()) {
+				float scale = textScale();
+				int color = com.arcticlauncher.client.gfx.Draw.alpha(c.watermarkColor | 0xFF000000, 0.35f + 0.25f * level);
+				g.push();
+				g.translate(size + GAP, (size - 8 * scale) / 2f);
+				g.scale(scale);
+				g.text(label, 0, 0, color, false);
+				g.pop();
+			}
+		} finally {
+			if (prevOp >= 0f) {
+				g.opacity(prevOp);
+			}
 		}
 	}
 }

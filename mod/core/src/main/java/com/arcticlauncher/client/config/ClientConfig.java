@@ -238,6 +238,8 @@ public final class ClientConfig {
 	public int watermarkColor = 0xFFFFFFFF;
 	public boolean watermarkInGame = true;
 	public boolean watermarkInMenus = true;
+	/** Dim the watermark while the chat box is open so it doesn't obscure chat input. */
+	public boolean watermarkDimInChat = true;
 	/** Active Music HUD ("Now Playing"): 0 = Card, 1 = Bar. */
 	public int musicStyle;
 	public boolean musicArt = true;

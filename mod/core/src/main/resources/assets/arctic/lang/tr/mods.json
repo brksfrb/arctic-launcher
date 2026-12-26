@@ -1103,5 +1103,7 @@
   "mods.corner_top_left": "Sol Üst",
   "mods.corner_top_right": "Sağ Üst",
   "mods.corner_bottom_left": "Sol Alt",
-  "mods.corner_bottom_right": "Sağ Alt"
+  "mods.corner_bottom_right": "Sağ Alt",
+  "mods.watermark_dim_in_chat": "Sohbette karart",
+  "mods.watermark_dim_in_chat_description": "Sohbet açıkken filigranı soldurarak sohbet mesajlarını kapatmasını önler."
 }

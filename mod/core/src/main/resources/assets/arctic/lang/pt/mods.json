@@ -1103,5 +1103,7 @@
   "mods.corner_top_left": "Top Left",
   "mods.corner_top_right": "Top Right",
   "mods.corner_bottom_left": "Bottom Left",
-  "mods.corner_bottom_right": "Bottom Right"
+  "mods.corner_bottom_right": "Bottom Right",
+  "mods.watermark_dim_in_chat": "Dim in chat",
+  "mods.watermark_dim_in_chat_description": "Fade the watermark while chat is open so it doesn't cover chat messages."
 }
