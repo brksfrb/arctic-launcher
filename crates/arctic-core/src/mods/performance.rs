@@ -425,6 +425,7 @@ pub fn sync(
             game_dir,
             game_version,
             loader,
+            loader_version: None,
             launcher_owned_vanilla: false,
             progress,
         },
@@ -450,6 +451,10 @@ pub(crate) fn sync_for_launch(
             game_dir,
             game_version,
             loader,
+            loader_version: instance
+                .loader
+                .version()
+                .filter(|_| loader == Some(LoaderKind::Fabric)),
             launcher_owned_vanilla: loader.is_none() && instance.game_folder.is_none(),
             progress,
         },
@@ -538,6 +543,8 @@ struct SyncTarget<'a> {
     game_dir: &'a Path,
     game_version: &'a str,
     loader: Option<LoaderKind>,
+    /// The instance's Fabric Loader version, when it is a Fabric instance.
+    loader_version: Option<&'a str>,
     launcher_owned_vanilla: bool,
     progress: Progress<'a>,
 }
@@ -552,14 +559,268 @@ fn sync_with_install(
         &[&str],
     ) -> Result<(Vec<super::InstalledMod>, Vec<super::Failed>)>,
 ) -> Result<bool> {
+    sync_with_steps(
+        target,
+        enabled,
+        shaders,
+        extras,
+        install,
+        replace_for_loader,
+    )
+}
+
+/// [`sync_with_install`] with the loader replacement step given too (it may ask Modrinth).
+fn sync_with_steps(
+    target: SyncTarget<'_>,
+    enabled: bool,
+    shaders: bool,
+    extras: &[String],
+    install: impl FnOnce(
+        &SyncTarget<'_>,
+        &[&str],
+    ) -> Result<(Vec<super::InstalledMod>, Vec<super::Failed>)>,
+    replace: impl FnOnce(&SyncTarget<'_>) -> bool,
+) -> Result<bool> {
+    let _lock = lock(target.game_dir)?;
+    let (game_dir, game_version) = (target.game_dir, target.game_version);
+    let fabric = target.loader == Some(LoaderKind::Fabric);
+    let replace_target = SyncTarget { ..target };
+    let result = sync_locked(target, enabled, shaders, extras, install);
+    // Whatever the sync did or skipped (an early return included): jars that need a newer
+    // Fabric Loader than the instance has are replaced, then what needs a left-out mod is
+    // switched off, so nothing installed during this start (dependencies too) is missed.
+    // Neither fails the start.
+    let mut changed = false;
+    if fabric {
+        changed |= replace(&replace_target);
+    }
+    changed |= settle_conflict_dependents(game_dir, game_version);
+    result.map(|in_order| in_order && !changed)
+}
+
+/// The jars the launcher manages that need a newer Fabric Loader than the instance has are
+/// replaced by the newest version of their project that fits it. Only when such a jar is found
+/// in the folder (read locally) is Modrinth asked at all. `true`: something was replaced.
+fn replace_for_loader(target: &SyncTarget<'_>) -> bool {
+    let SyncTarget {
+        game_dir,
+        game_version,
+        loader_version,
+        progress,
+        ..
+    } = *target;
+    let Some(loader_version) = loader_version else {
+        return false;
+    };
+    let mods_dir = game_dir.join("mods");
+    let current = match ModIndex::load(&index_path(game_dir)) {
+        Ok(c) => c,
+        Err(e) => {
+            log::debug!("performance mods: loader check skipped: {e}");
+            return false;
+        }
+    };
+    let files = super::owned_files(&current);
+    if super::breaks::loader_mismatched(&mods_dir, &files, Some(loader_version)).is_empty() {
+        return false;
+    }
+    let loaders = super::modrinth::compatible_loaders(LoaderKind::Fabric, game_version);
+    let source = super::resolve::Modrinth {
+        loaders: &loaders,
+        game_version,
+    };
+    let inspect = super::breaks::JarFacts::new(&mods_dir);
+    let target = SyncTarget {
+        game_dir,
+        game_version,
+        loader: Some(LoaderKind::Fabric),
+        loader_version: Some(loader_version),
+        launcher_owned_vanilla: false,
+        progress,
+    };
+    replace_for_loader_with(&target, &source, &inspect, |plan, current| {
+        dependencies::install_plan(plan, current, game_dir, progress, |_| Ok(()))
+    })
+}
+
+/// [`replace_for_loader`] with the version source, the jar facts and the install step given.
+fn replace_for_loader_with(
+    target: &SyncTarget<'_>,
+    source: &(dyn super::resolve::VersionSource + Sync),
+    inspect: &dyn super::breaks::Inspect,
+    install: impl FnOnce(&[super::resolve::Planned], &ModIndex) -> Result<Vec<super::InstalledMod>>,
+) -> bool {
+    let SyncTarget {
+        game_dir,
+        game_version,
+        loader_version,
+        ..
+    } = *target;
+    let mods_dir = game_dir.join("mods");
+    let Ok(current) = ModIndex::load(&index_path(game_dir)) else {
+        return false;
+    };
+    let owned = super::owned_files(&current);
+    let stale = super::breaks::loader_mismatched(&mods_dir, &owned, loader_version);
+    if stale.is_empty() {
+        return false;
+    }
+    let loaders = super::modrinth::compatible_loaders(LoaderKind::Fabric, game_version);
+    let plan_target = super::resolve::Target {
+        loaders: &loaders,
+        game_version,
+        loader_name: LoaderKind::Fabric.label(),
+        loader_version,
+    };
+    let installed = super::installed_projects(&current, &mods_dir);
+    let mut plan: Vec<super::resolve::Planned> = Vec::new();
+    // (the file replaced, its index entry) of each project that moves.
+    let mut replaced: Vec<(String, super::InstalledMod)> = Vec::new();
+    for jar in &stale {
+        let Some(entry) = current.by_file(&jar.file) else {
+            continue;
+        };
+        if replaced
+            .iter()
+            .any(|(_, e)| e.project_id == entry.project_id)
+        {
+            continue;
+        }
+        // Planned alone, with every other project counting as installed, so one that doesn't
+        // fit leaves the rest as they are.
+        let mut existing = installed.clone();
+        existing.remove(&entry.project_id);
+        let (found, failed, _) = super::plan_many_with(
+            &[entry.project_id.as_str()],
+            plan_target,
+            &existing,
+            &owned,
+            &mods_dir,
+            source,
+            inspect,
+        );
+        let fits = |p: &super::resolve::Planned| {
+            inspect
+                .facts(&p.version)
+                .is_some_and(|f| super::breaks::fits_loader(&f, loader_version))
+        };
+        let root = found
+            .iter()
+            .find(|p| p.version.project_id == entry.project_id);
+        let usable = failed.is_empty()
+            && root.is_some_and(|p| p.version.id != entry.version_id)
+            && found.iter().all(fits);
+        if !usable {
+            log::warn!(
+                "{} needs a newer Fabric Loader than {}, and no version that fits could be found; keeping {}",
+                entry.project_id,
+                loader_version.unwrap_or_default(),
+                jar.file
+            );
+            continue;
+        }
+        for mut p in found {
+            if p.version.project_id == entry.project_id {
+                // It stays what it was: a root, or a dependency of something.
+                p.dependency = entry.dependency;
+            }
+            if !plan
+                .iter()
+                .any(|q| q.version.project_id == p.version.project_id)
+            {
+                plan.push(p);
+            }
+        }
+        replaced.push((jar.file.clone(), entry.clone()));
+    }
+    if plan.is_empty() {
+        return false;
+    }
+    // The old jars stay recoverable: copied to the backup folder before they are replaced.
+    let backup = super::duplicates::backup_root(game_dir);
+    for (file, _) in &replaced {
+        if let Err(e) = backup_copy(&mods_dir, &backup, file) {
+            log::warn!("{file} not replaced: could not back it up: {e}");
+            return false;
+        }
+    }
+    if let Err(e) = super::slim_api::undo(&mods_dir) {
+        log::warn!("loader check: {e}");
+        return false;
+    }
+    match install(&plan, &current) {
+        Ok(done) => {
+            for m in &done {
+                log::info!(
+                    "{} replaced by {}: the old one needs a newer Fabric Loader than {}",
+                    m.project_id,
+                    m.file_name,
+                    loader_version.unwrap_or_default()
+                );
+            }
+            !done.is_empty()
+        }
+        Err(e) => {
+            log::warn!("loader check: replacement failed, nothing changed: {e}");
+            false
+        }
+    }
+}
+
+/// Copy `file` of `mods_dir` into a fresh batch folder of `backup`.
+fn backup_copy(mods_dir: &Path, backup: &Path, file: &str) -> std::io::Result<()> {
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let mut batch = backup.join(&stamp);
+    for n in 1.. {
+        if !batch.exists() {
+            break;
+        }
+        batch = backup.join(format!("{stamp}-{n}"));
+    }
+    fs::create_dir_all(&batch)?;
+    fs::copy(mods_dir.join(file), batch.join(file)).map(|_| ())
+}
+
+/// Local pass before the game starts: mods turned off for a left-out mod come back when what
+/// they need is installed again, and every installed mod that needs a mod left out for a
+/// conflict (the records that still hold) is turned off, whenever it got there. Idempotent;
+/// nothing happens when no record applies. `true`: something was switched.
+fn settle_conflict_dependents(game_dir: &Path, game_version: &str) -> bool {
+    let mods_dir = game_dir.join("mods");
+    let gone: Vec<String> = left_out_applicable(game_dir, game_version)
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+    let backup = super::duplicates::backup_root(game_dir);
+    let back = super::conflict_dependents::reenable(game_dir, &mods_dir);
+    for file in &back {
+        log::info!("{file} was turned on again: what it needs is installed.");
+    }
+    let off = super::conflict_dependents::disable(game_dir, &mods_dir, &backup, &gone);
+    for (file, need) in &off {
+        log::info!("{file} was turned off: it needs {need}, which was left out.");
+    }
+    !back.is_empty() || !off.is_empty()
+}
+
+fn sync_locked(
+    target: SyncTarget<'_>,
+    enabled: bool,
+    shaders: bool,
+    extras: &[String],
+    install: impl FnOnce(
+        &SyncTarget<'_>,
+        &[&str],
+    ) -> Result<(Vec<super::InstalledMod>, Vec<super::Failed>)>,
+) -> Result<bool> {
     let SyncTarget {
         game_dir,
         game_version,
         loader,
+        loader_version: _,
         launcher_owned_vanilla,
         progress,
     } = target;
-    let _lock = lock(game_dir)?;
     clear_pending(game_dir)?;
     let state: State = load_json(&state_path(game_dir))?.unwrap_or_default();
     let mods_dir = game_dir.join("mods");
@@ -749,10 +1010,15 @@ fn install_wanted_with(
         game_dir,
         game_version,
         loader,
+        loader_version,
         progress,
         ..
     } = *target;
     let mods_dir = game_dir.join("mods");
+    // Mods turned off for a mod that was left out come back once what they need is there again.
+    for file in super::conflict_dependents::reenable(game_dir, &mods_dir) {
+        log::info!("{file} was turned on again: what it needs is installed.");
+    }
     let current = ModIndex::load(&index_path(game_dir))?;
     let mut existing = super::installed_projects(&current, &mods_dir);
     // A jar that declares a break against another one is planned again, so a compatible
@@ -803,6 +1069,7 @@ fn install_wanted_with(
         loaders: &loaders,
         game_version,
         loader_name: LoaderKind::Fabric.label(),
+        loader_version: loader_version.filter(|_| loader == Some(LoaderKind::Fabric)),
     };
     let (plan, failed, dropped) = super::plan_many_with(
         &ids,
@@ -1707,6 +1974,7 @@ mod tests {
             loaders,
             game_version: "26.3",
             loader_name: "Fabric",
+            loader_version: None,
         };
         let waiting = |game: &Path, world: &World, projects: &[&str]| {
             crate::mods::updates_waiting_with(
@@ -1898,6 +2166,7 @@ mod tests {
             game_dir,
             game_version,
             loader: None,
+            loader_version: None,
             launcher_owned_vanilla: true,
             progress: &|_| {},
         }
@@ -2578,6 +2847,7 @@ mod tests {
                 loaders: &["fabric"],
                 game_version: "26.3",
                 loader_name: "Fabric",
+                loader_version: None,
             };
             let (plan, failed, dropped) = crate::mods::plan_many_with(
                 &["fzzy"],
@@ -2594,6 +2864,372 @@ mod tests {
                 .map(|p| (p.version.project_id.as_str(), p.dependency))
                 .collect();
             assert_eq!(planned, [("fzzy", false), ("flk", true)]);
+        }
+    }
+
+    /// Crash #1239: what the start does for instances that already crashed, for dependents that
+    /// arrive during the same start, and for managed jars that need a newer Fabric Loader.
+    mod crash_1239 {
+        use super::*;
+        use crate::mods::performance::dependencies::shelf::{Shelf, jar};
+        use serde_json::json;
+
+        const KOTLIN_NEW: &str = "fabric-language-kotlin-1.14.4+kotlin.2.5.0.jar";
+        const KOTLIN_OLD: &str = "fabric-language-kotlin-1.13.9+kotlin.2.3.0.jar";
+
+        fn fabric_target<'a>(game: &'a Path, loader: Option<&'a str>) -> SyncTarget<'a> {
+            SyncTarget {
+                game_dir: game,
+                game_version: "26.3",
+                loader: Some(LoaderKind::Fabric),
+                loader_version: loader,
+                launcher_owned_vanilla: false,
+                progress: &|_| {},
+            }
+        }
+
+        fn state() -> State {
+            State {
+                game_version: "26.3".into(),
+                checked: crate::auth::now_secs(),
+                ..State::default()
+            }
+        }
+
+        fn write(game: &Path, file: &str, bytes: Vec<u8>) {
+            let mods = game.join("mods");
+            fs::create_dir_all(&mods).unwrap();
+            fs::write(mods.join(file), bytes).unwrap();
+        }
+
+        fn names(game: &Path) -> Vec<String> {
+            let mut all: Vec<String> = fs::read_dir(game.join("mods"))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            all.sort();
+            all
+        }
+
+        /// Sodium 0.9.3 is there and VulkanMod was left out for it earlier (recorded), Beryl
+        /// needs VulkanMod and is still enabled: an instance that already crashed.
+        fn crashed_instance(game: &Path, record: bool) {
+            write(
+                game,
+                "sodium.jar",
+                versioned_jar("sodium", "0.9.3", json!({})),
+            );
+            write(
+                game,
+                "beryl.jar",
+                jar_with("beryl", "1.0", json!({}), json!({"vulkanmod": "*"})),
+            );
+            ModIndex::default()
+                .with(InstalledMod {
+                    project_id: "AANobbMI".into(),
+                    ..tracked("sodium.jar")
+                })
+                .save(&index_path(game))
+                .unwrap();
+            save_json(&state_path(game), &state()).unwrap();
+            if record {
+                save_json(
+                    &left_out_path(game),
+                    &[LeftOut {
+                        id: "vulkanmod".into(),
+                        by: "sodium".into(),
+                        by_version: "0.9.3".into(),
+                        game_version: "26.3".into(),
+                        at: crate::auth::now_secs(),
+                    }],
+                )
+                .unwrap();
+            }
+        }
+
+        fn no_install(
+            _: &SyncTarget<'_>,
+            _: &[&str],
+        ) -> Result<(Vec<InstalledMod>, Vec<crate::mods::Failed>)> {
+            panic!("the set is in order: nothing is installed")
+        }
+
+        #[test]
+        fn an_instance_that_already_crashed_is_repaired_on_the_early_return_path() {
+            let dir = tempfile::tempdir().unwrap();
+            let game = dir.path();
+            crashed_instance(game, true);
+            let target = || fabric_target(game, None);
+            // Everything indexed is present and nothing changed: no install runs, but Beryl
+            // is switched off anyway.
+            let first = sync_with_steps(target(), true, false, &[], no_install, |_| false).unwrap();
+            assert!(!first, "something was switched, so not 'in order' yet");
+            assert_eq!(names(game), ["beryl.jar.disabled", "sodium.jar"]);
+            // Idempotent: the second start changes nothing more.
+            let second =
+                sync_with_steps(target(), true, false, &[], no_install, |_| false).unwrap();
+            assert!(second);
+            assert_eq!(names(game), ["beryl.jar.disabled", "sodium.jar"]);
+            // The player installs VulkanMod themselves (the record no longer holds): back on.
+            write(
+                game,
+                "vulkanmod.jar",
+                versioned_jar("vulkanmod", "0.5", json!({})),
+            );
+            sync_with_steps(target(), true, false, &[], no_install, |_| false).unwrap();
+            assert_eq!(names(game), ["beryl.jar", "sodium.jar", "vulkanmod.jar"]);
+        }
+
+        #[test]
+        fn nothing_is_disabled_when_no_left_out_record_applies() {
+            let dir = tempfile::tempdir().unwrap();
+            let game = dir.path();
+            crashed_instance(game, false);
+            sync_with_steps(
+                fabric_target(game, None),
+                true,
+                false,
+                &[],
+                no_install,
+                |_| false,
+            )
+            .unwrap();
+            assert_eq!(names(game), ["beryl.jar", "sodium.jar"]);
+            // A record for another cause (another Sodium build) doesn't count either.
+            save_json(
+                &left_out_path(game),
+                &[LeftOut {
+                    id: "vulkanmod".into(),
+                    by: "sodium".into(),
+                    by_version: "0.9.2".into(),
+                    game_version: "26.3".into(),
+                    at: crate::auth::now_secs(),
+                }],
+            )
+            .unwrap();
+            sync_with_steps(
+                fabric_target(game, None),
+                true,
+                false,
+                &[],
+                no_install,
+                |_| false,
+            )
+            .unwrap();
+            assert_eq!(names(game), ["beryl.jar", "sodium.jar"]);
+        }
+
+        #[test]
+        fn a_dependent_installed_later_in_the_same_start_is_switched_off_too() {
+            let dir = tempfile::tempdir().unwrap();
+            let game = dir.path();
+            crashed_instance(game, true);
+            fs::remove_file(game.join("mods/beryl.jar")).unwrap();
+            // Not the same set: the install step runs, and it brings Beryl (a plan item or a
+            // dependency installed after the left-out mods were handled).
+            save_json(
+                &state_path(game),
+                &State {
+                    game_version: "26.2".into(),
+                    ..state()
+                },
+            )
+            .unwrap();
+            let installed = sync_with_steps(
+                fabric_target(game, None),
+                true,
+                false,
+                &[],
+                |_, _| {
+                    // The new set brings Sodium (what VulkanMod was left out for) and Beryl.
+                    write(
+                        game,
+                        "sodium.jar",
+                        versioned_jar("sodium", "0.9.3", json!({})),
+                    );
+                    write(
+                        game,
+                        "beryl.jar",
+                        jar_with("beryl", "1.0", json!({}), json!({"vulkanmod": "*"})),
+                    );
+                    Ok((Vec::new(), Vec::new()))
+                },
+                |_| false,
+            )
+            .unwrap();
+            assert!(!installed);
+            assert!(
+                names(game).contains(&"beryl.jar.disabled".to_owned())
+                    && !names(game).contains(&"beryl.jar".to_owned()),
+                "{:?}",
+                names(game)
+            );
+        }
+
+        /// Kotlin 1.14.4 (needs Fabric Loader 0.19.5) is installed as a dependency; 1.13.9 fits.
+        fn kotlin_shelf(both: bool) -> Shelf {
+            let newest = |loader: &str| {
+                jar(
+                    "fabric-language-kotlin",
+                    "1.14.4+kotlin.2.5.0",
+                    json!({ "fabricloader": loader }),
+                )
+            };
+            let mut shelf =
+                Shelf::default().add("flk", "flk-14", "26.3", KOTLIN_NEW, &[], newest(">=0.19.5"));
+            if both {
+                shelf = shelf.add(
+                    "flk",
+                    "flk-13",
+                    "26.3",
+                    KOTLIN_OLD,
+                    &[],
+                    jar(
+                        "fabric-language-kotlin",
+                        "1.13.9+kotlin.2.3.0",
+                        json!({"fabricloader": ">=0.18.0"}),
+                    ),
+                );
+            }
+            shelf
+        }
+
+        /// The jar facts of the shelf's releases, read the way the real ones are.
+        struct ShelfFacts<'a>(&'a Shelf, tempfile::TempDir);
+
+        impl crate::mods::breaks::Inspect for ShelfFacts<'_> {
+            fn facts(
+                &self,
+                version: &crate::mods::modrinth::Version,
+            ) -> Option<crate::crash_conflicts::InstalledMod> {
+                let release = self.0.releases.iter().find(|r| r.id == version.id)?;
+                let path = self.1.path().join(release.file);
+                fs::write(&path, &release.bytes).ok()?;
+                crate::crash_conflicts::read_jar(&path)
+            }
+        }
+
+        fn installed_kotlin(game: &Path) {
+            write(
+                game,
+                KOTLIN_NEW,
+                jar(
+                    "fabric-language-kotlin",
+                    "1.14.4+kotlin.2.5.0",
+                    json!({"fabricloader": ">=0.19.5"}),
+                ),
+            );
+            ModIndex::default()
+                .with(InstalledMod {
+                    project_id: "flk".into(),
+                    version_id: "flk-14".into(),
+                    dependency: true,
+                    ..tracked(KOTLIN_NEW)
+                })
+                .save(&index_path(game))
+                .unwrap();
+            save_json(&state_path(game), &state()).unwrap();
+        }
+
+        fn replace(game: &Path, loader: Option<&str>, shelf: &Shelf) -> bool {
+            let facts = ShelfFacts(shelf, tempfile::tempdir().unwrap());
+            replace_for_loader_with(
+                &fabric_target(game, loader),
+                shelf,
+                &facts,
+                |plan, current| shelf.install(plan, current, game),
+            )
+        }
+
+        #[test]
+        fn an_installed_kotlin_that_needs_a_newer_loader_is_replaced_on_the_early_path() {
+            let dir = tempfile::tempdir().unwrap();
+            let game = dir.path();
+            installed_kotlin(game);
+            let shelf = kotlin_shelf(true);
+            // Through the start: everything indexed is present, so no install step runs.
+            let in_order = sync_with_steps(
+                fabric_target(game, Some("0.19.2")),
+                true,
+                false,
+                &[],
+                no_install,
+                |t| {
+                    let facts = ShelfFacts(&shelf, tempfile::tempdir().unwrap());
+                    replace_for_loader_with(t, &shelf, &facts, |plan, current| {
+                        shelf.install(plan, current, game)
+                    })
+                },
+            )
+            .unwrap();
+            assert!(!in_order);
+            assert_eq!(
+                names(game).iter().filter(|n| n.ends_with(".jar")).count(),
+                1
+            );
+            assert!(game.join("mods").join(KOTLIN_OLD).is_file());
+            assert!(!game.join("mods").join(KOTLIN_NEW).exists());
+            // The index follows, and it is still a dependency.
+            let index = ModIndex::load(&index_path(game)).unwrap();
+            let entry = index.by_project("flk").unwrap();
+            assert_eq!(entry.file_name, KOTLIN_OLD);
+            assert!(entry.dependency);
+            assert!(index.by_file(KOTLIN_NEW).is_none());
+            // The old jar is recoverable.
+            let backups: Vec<_> = fs::read_dir(crate::mods::duplicates::backup_root(game))
+                .unwrap()
+                .flatten()
+                .collect();
+            assert_eq!(backups.len(), 1);
+            assert!(backups[0].path().join(KOTLIN_NEW).is_file());
+            // Settled: a second pass asks and changes nothing.
+            let before = names(game);
+            assert!(!replace(game, Some("0.19.2"), &shelf));
+            assert_eq!(names(game), before);
+        }
+
+        #[test]
+        fn nothing_is_replaced_when_nothing_fits_or_the_loader_is_unknown_or_the_jar_is_not_ours() {
+            // No version that fits: the jar stays, and the index too.
+            let dir = tempfile::tempdir().unwrap();
+            installed_kotlin(dir.path());
+            assert!(!replace(dir.path(), Some("0.19.2"), &kotlin_shelf(false)));
+            assert_eq!(names(dir.path()), [KOTLIN_NEW]);
+            assert_eq!(
+                ModIndex::load(&index_path(dir.path())).unwrap().mods[0].file_name,
+                KOTLIN_NEW
+            );
+            // Loader unknown, or new enough.
+            for loader in [None, Some("0.19.5")] {
+                assert!(!replace(dir.path(), loader, &kotlin_shelf(true)));
+                assert_eq!(names(dir.path()), [KOTLIN_NEW]);
+            }
+            // The player's own jar (not in the index) is never touched.
+            let dir = tempfile::tempdir().unwrap();
+            installed_kotlin(dir.path());
+            ModIndex::default().save(&index_path(dir.path())).unwrap();
+            assert!(!replace(dir.path(), Some("0.19.2"), &kotlin_shelf(true)));
+            assert_eq!(names(dir.path()), [KOTLIN_NEW]);
+        }
+
+        #[test]
+        fn modrinth_is_not_asked_unless_a_jar_needs_another_loader() {
+            struct Never;
+            impl crate::mods::resolve::VersionSource for Never {
+                fn project_versions(&self, _: &str) -> Result<Vec<crate::mods::modrinth::Version>> {
+                    panic!("no network call expected")
+                }
+                fn version(&self, _: &str) -> Result<crate::mods::modrinth::Version> {
+                    panic!("no network call expected")
+                }
+            }
+            let dir = tempfile::tempdir().unwrap();
+            installed_kotlin(dir.path());
+            let facts = ShelfFacts(&kotlin_shelf(false), tempfile::tempdir().unwrap());
+            let target = fabric_target(dir.path(), Some("0.20.0"));
+            assert!(!replace_for_loader_with(&target, &Never, &facts, |_, _| {
+                panic!("nothing to install")
+            }));
         }
     }
 }

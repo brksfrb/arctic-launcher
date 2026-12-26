@@ -8,6 +8,7 @@
 
 mod breaks;
 pub mod builtin;
+mod conflict_dependents;
 pub mod datapack;
 pub mod discovery;
 pub mod duplicates;
@@ -330,6 +331,7 @@ fn install_selected(
         loaders: &loaders,
         game_version,
         loader_name: loader.label(),
+        loader_version: None,
     };
     let current = ModIndex::load(index)?;
     let installed = installed_projects(&current, mods_dir);
@@ -337,6 +339,7 @@ fn install_selected(
         loaders: &loaders,
         game_version,
     };
+    let mut dropped_ids: Vec<String> = Vec::new();
     let plan = match version_id {
         Some(id) => resolve::resolve_version(id, target, &installed, &source)?,
         None => {
@@ -350,6 +353,7 @@ fn install_selected(
                 &breaks::JarFacts::new(mods_dir),
             );
             apply_dropped(&dropped, game_version, mods_dir, index, progress, true);
+            dropped_ids = dropped.iter().map(|d| d.id.clone()).collect();
             plan
         }
     };
@@ -358,12 +362,26 @@ fn install_selected(
 
     download_all("Downloading mods", jobs, progress)?;
     finish_install(&current, &mods, mods_dir, index, progress)?;
+    disable_dependents_again(&dropped_ids, mods_dir, index);
     Ok(mods)
 }
 
 /// After the downloads: record the mods in the index, then move other copies
 /// of the same mods (old versions, hand-added jars) to the backup folder and
 /// drop them from the index too.
+/// What this install added may need a mod that was left out for a conflict (crash #1239):
+/// switched off the same reversible way, after the jars are in place. Local only.
+fn disable_dependents_again(gone: &[String], mods_dir: &Path, index: &Path) {
+    if gone.is_empty() {
+        return;
+    }
+    let game_dir = mods_dir.parent().unwrap_or(mods_dir);
+    let backup = duplicates::backup_root(index.parent().unwrap_or(mods_dir));
+    for (file, need) in conflict_dependents::disable(game_dir, mods_dir, &backup, gone) {
+        log::info!("{file} was turned off: it needs {need}, which was left out.");
+    }
+}
+
 fn finish_install(
     current: &ModIndex,
     mods: &[InstalledMod],
@@ -491,6 +509,7 @@ fn install_many_inner(
         mods_dir,
     );
     apply_dropped(&dropped, game_version, mods_dir, index, progress, true);
+    let dropped_ids: Vec<String> = dropped.iter().map(|d| d.id.clone()).collect();
     if plan.is_empty() {
         return Ok((Vec::new(), failed));
     }
@@ -515,6 +534,7 @@ fn install_many_inner(
         return Ok((mods, failed));
     }
     finish_install(&current, &mods, mods_dir, index, progress)?;
+    disable_dependents_again(&dropped_ids, mods_dir, index);
     Ok((mods, failed))
 }
 
@@ -650,6 +670,7 @@ pub fn updates_waiting(
         loaders: &loaders,
         game_version,
         loader_name: loader.label(),
+        loader_version: None,
     };
     let source = resolve::Modrinth {
         loaders: &loaders,
@@ -785,6 +806,7 @@ fn plan_many(
         loaders: &loaders,
         game_version,
         loader_name: loader.label(),
+        loader_version: None,
     };
     let source = resolve::Modrinth {
         loaders: &loaders,
@@ -902,12 +924,24 @@ fn apply_dropped(
     if let Err(e) = removed.forget_in(index, mods_dir) {
         log::warn!("mod index after leaving out incompatible mods: {e}");
     }
+    // Crash #1239: what needs a left-out mod can't start the game either: switched off (the
+    // reversible way) for as long as the mod stays out.
+    let game_dir = mods_dir.parent().unwrap_or(mods_dir);
+    let gone: Vec<String> = dropped.iter().map(|d| d.id.clone()).collect();
+    let disabled = conflict_dependents::disable(game_dir, mods_dir, &backup, &gone);
     if !notify {
+        for (file, need) in &disabled {
+            log::info!("{file} was turned off: it needs {need}, which was left out.");
+        }
         return;
     }
-    for d in dropped {
+    let disabled_files: Vec<&str> = disabled.iter().map(|(f, _)| f.as_str()).collect();
+    for (n, d) in dropped.iter().enumerate() {
         let mut needed_by = d.needed_by.clone();
-        for m in scanned.iter().filter(|m| !files.contains(&m.file)) {
+        for m in scanned
+            .iter()
+            .filter(|m| !files.contains(&m.file) && !disabled_files.contains(&m.file.as_str()))
+        {
             let needs =
                 crate::migrate::deps::fabric_ids(&mods_dir.join(&m.file), LoaderKind::Fabric).1;
             if needs.contains(&d.id.to_lowercase()) && !needed_by.contains(&m.id) {
@@ -941,6 +975,22 @@ fn apply_dropped(
                 " These mods need {} and may not start: {}.",
                 d.id,
                 needed_by.join(", ")
+            ));
+        }
+        // Its own dependents; those of a mod that was turned off in turn go with the first.
+        let mine: Vec<&str> = disabled
+            .iter()
+            .filter(|(_, need)| {
+                need.eq_ignore_ascii_case(&d.id)
+                    || (n == 0 && !dropped.iter().any(|o| o.id.eq_ignore_ascii_case(need)))
+            })
+            .map(|(file, _)| file.as_str())
+            .collect();
+        if !mine.is_empty() {
+            notice.push_str(&format!(
+                " Turned off the mods that need {} (they can't start without it): {}.",
+                d.id,
+                mine.join(", ")
             ));
         }
         log::warn!("{notice}");
