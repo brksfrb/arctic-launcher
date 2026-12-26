@@ -227,7 +227,7 @@ impl ArcticApp {
                 let (request, id) = (search.request, id.to_owned());
                 if !text.is_empty() {
                     self.host_job(ui.ctx(), move |host| {
-                        let page = host.search_addons(&id, &text);
+                        let page = host.search_addons(&id, &text, 0);
                         Some(Done::Found(
                             request,
                             page.map(|p| p.hits).map_err(|e| e.to_string()),
@@ -476,6 +476,7 @@ impl ArcticApp {
             cpu_priority: Some(draft.cpu_priority),
             jvm_preset: Some(draft.jvm_preset),
             auto_backup: Some(draft.auto_backup),
+            ..Settings::default()
         };
         let ctx = ui.ctx().clone();
         widgets::row(ui, |ui| {

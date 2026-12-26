@@ -2,12 +2,14 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::config::{ServerConfig, Software, valid_version};
 use super::jvm;
+use super::server::lock;
 use crate::error::IoContext;
 use crate::loaders::{self, LoaderKind};
 use crate::net::{DownloadJob, download_all, get_json};
@@ -22,6 +24,10 @@ const MOJANG_OBJECTS: &str = "https://launcher.mojang.com/v1/objects";
 /// The day of 1.2.5, the first version whose server Mojang still offers.
 const FIRST_SERVER: &str = "2012-03-29";
 pub(super) const JAR: &str = "server.jar";
+/// How long a kept jar is used without asking for a newer build.
+const RECHECK_SECS: u64 = 24 * 60 * 60;
+const DOWNLOADING: &str = "Downloading server jar";
+pub(super) const PREPARING: &str = "Preparing files";
 /// Java for versions that don't say which they need.
 const OLD_JAVA: u32 = 8;
 
@@ -124,6 +130,17 @@ enum Check {
     Jar,
 }
 
+/// What the host says a download's size is, to show how far it is. Purpur's API doesn't tell.
+fn size_of(url: &str) -> Option<u64> {
+    let answer = crate::net::agent()
+        .head(url)
+        .header("Accept-Encoding", "identity")
+        .call()
+        .ok()?;
+    let size = answer.headers().get("content-length")?;
+    size.to_str().ok()?.parse().ok().filter(|n| *n > 0)
+}
+
 /// The newest stable build, or the newest one when a version has none yet.
 fn pick_paper(builds: Vec<PaperBuild>) -> Option<Source> {
     let stable = builds
@@ -156,10 +173,11 @@ fn find(dirs: &DataDirs, software: Software, version: &str) -> Result<Source> {
         }
         Software::Purpur => {
             let latest: PurpurBuild = get_json(&format!("{PURPUR}/{version}/latest"))?;
+            let url = format!("{PURPUR}/{version}/{}/download", latest.build);
             Ok(Source {
-                url: format!("{PURPUR}/{version}/{}/download", latest.build),
+                size: size_of(&url),
+                url,
                 build: latest.build,
-                size: None,
                 check: Check::Md5(latest.md5),
             })
         }
@@ -196,58 +214,211 @@ fn find(dirs: &DataDirs, software: Software, version: &str) -> Result<Source> {
     }
 }
 
-/// Download the server jar into `dir`. Returns the build that is now there.
+/// The kept jar of one software and version: `<data>/cache/server-jars/paper-1.21.8.jar`, and next
+/// to it what is known about it.
+struct JarCache {
+    jar: PathBuf,
+    note: PathBuf,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Kept {
+    build: String,
+    sha256: String,
+    /// Unix seconds of the last look for a newer build.
+    checked_at: u64,
+}
+
+impl JarCache {
+    fn new(dirs: &DataDirs, software: Software, version: &str) -> Result<Self> {
+        if !valid_version(version) {
+            return Err(Error::Other("Pick a Minecraft version.".into()));
+        }
+        let folder = dirs.cache().join("server-jars");
+        std::fs::create_dir_all(&folder).at(&folder)?;
+        let name = format!("{}-{version}", software.id());
+        Ok(Self {
+            jar: folder.join(format!("{name}.jar")),
+            note: folder.join(format!("{name}.json")),
+        })
+    }
+
+    fn kept(&self) -> Option<Kept> {
+        let note = std::fs::read(&self.note).ok()?;
+        let kept = serde_json::from_slice(&note).ok()?;
+        self.jar.is_file().then_some(kept)
+    }
+
+    fn write_note(&self, kept: &Kept) -> Result<()> {
+        crate::storage::write_atomic(&self.note, &serde_json::to_vec(kept)?)
+    }
+
+    /// Put the kept jar into `dir`, checked on the way.
+    fn copy_to(&self, kept: &Kept, dir: &Path) -> Result<()> {
+        let part = dir.join("server.jar.download");
+        let copied = copy_hashed(&self.jar, &part).and_then(|sha256| {
+            if sha256 != kept.sha256 {
+                return Err(Error::Checksum(JAR.into()));
+            }
+            let jar = dir.join(JAR);
+            std::fs::rename(&part, &jar).at(&jar)
+        });
+        if copied.is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+        copied
+    }
+
+    fn forget(&self) {
+        let _ = std::fs::remove_file(&self.note);
+        let _ = std::fs::remove_file(&self.jar);
+    }
+}
+
+/// One job at a time for each kept jar: a second server made meanwhile waits and then copies.
+fn lock_for(jar: &Path) -> Arc<Mutex<()>> {
+    static LOCKS: Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());
+    Arc::clone(lock(&LOCKS).entry(jar.to_owned()).or_default())
+}
+
+/// Put the server jar into `dir`, from the kept ones when possible. Returns the build that is now
+/// there.
 pub(super) fn install(
     dirs: &DataDirs,
     config: &ServerConfig,
     dir: &Path,
     progress: Progress,
 ) -> Result<String> {
-    progress(ProgressInfo::stage("Looking up the server version"));
-    let source = find(dirs, config.software, &config.mc_version)?;
+    let cache = JarCache::new(dirs, config.software, &config.mc_version)?;
+    install_from(
+        &cache,
+        dir,
+        progress,
+        crate::auth::now_secs(),
+        &|| find(dirs, config.software, &config.mc_version),
+        &|source, to| download(source, to, progress),
+    )
+}
+
+fn install_from(
+    cache: &JarCache,
+    dir: &Path,
+    progress: Progress,
+    now: u64,
+    find: &dyn Fn() -> Result<Source>,
+    download: &dyn Fn(&Source, &Path) -> Result<()>,
+) -> Result<String> {
     std::fs::create_dir_all(dir).at(dir)?;
-    let part = dir.join("server.jar.download");
-    let _ = std::fs::remove_file(&part);
+    let one = lock_for(&cache.jar);
+    let _one = lock(&one);
+    let kept = cache.kept();
+    if let Some(kept) = &kept
+        && now.saturating_sub(kept.checked_at) < RECHECK_SECS
+    {
+        progress(ProgressInfo::stage(PREPARING));
+        match cache.copy_to(kept, dir) {
+            Ok(()) => return Ok(kept.build.clone()),
+            Err(e) => {
+                log::warn!("kept server jar {}: {e}", cache.jar.display());
+                cache.forget();
+            }
+        }
+    }
+    let newest = || -> Result<Kept> {
+        progress(ProgressInfo::stage("Looking up the server version"));
+        let source = find()?;
+        // Looked at again: the jar may just have been found damaged.
+        let kept = match cache.kept().filter(|k| k.build == source.build) {
+            Some(kept) => Kept {
+                checked_at: now,
+                ..kept
+            },
+            None => {
+                let part = cache.jar.with_extension("jar.download");
+                let _ = std::fs::remove_file(&part);
+                let done = download(&source, &part).and_then(|()| {
+                    let sha256 = sha256_file(&part)?;
+                    // Without its note a jar counts as not there: never a new jar with an old note.
+                    let _ = std::fs::remove_file(&cache.note);
+                    std::fs::rename(&part, &cache.jar).at(&cache.jar)?;
+                    Ok(sha256)
+                });
+                if done.is_err() {
+                    let _ = std::fs::remove_file(&part);
+                }
+                Kept {
+                    build: source.build,
+                    sha256: done?,
+                    checked_at: now,
+                }
+            }
+        };
+        cache.write_note(&kept)?;
+        Ok(kept)
+    };
+    let kept = newest().or_else(|e| match cache.kept() {
+        // Not the newest build, but one that works.
+        Some(kept) => {
+            log::warn!("server jar: using the kept build {}: {e}", kept.build);
+            Ok(kept)
+        }
+        None => Err(e),
+    })?;
+    progress(ProgressInfo::stage(PREPARING));
+    cache.copy_to(&kept, dir).inspect_err(|_| cache.forget())?;
+    Ok(kept.build)
+}
+
+fn download(source: &Source, to: &Path, progress: Progress) -> Result<()> {
     let (sha1, md5) = match &source.check {
         Check::Sha1(sha1) => (Some(sha1.clone()), None),
         Check::Md5(md5) => (None, Some(md5.clone())),
         Check::Sha256(_) | Check::Jar => (None, None),
     };
     let job = DownloadJob {
-        url: source.url,
-        dest: part.clone(),
+        url: source.url.clone(),
+        dest: to.to_owned(),
         sha1,
         md5,
         size: source.size,
         lzma: None,
     };
-    let result = download_all("Downloading the server", vec![job], progress)
-        .and_then(|()| verify(&part, &source.check))
-        .and_then(|()| {
-            let jar = dir.join(JAR);
-            std::fs::rename(&part, &jar).at(&jar)
-        });
-    if result.is_err() {
-        let _ = std::fs::remove_file(&part);
+    download_all(DOWNLOADING, vec![job], progress)?;
+    verify(to, &source.check)
+}
+
+/// Read `from` to its end, handing every piece to `each`. Returns its SHA-256.
+fn hash_through(from: &Path, mut each: impl FnMut(&[u8]) -> Result<()>) -> Result<String> {
+    let mut hash = Sha256::new();
+    let mut file = std::fs::File::open(from).at(from)?;
+    let mut buffer = vec![0; 256 * 1024];
+    loop {
+        let n = std::io::Read::read(&mut file, &mut buffer).at(from)?;
+        if n == 0 {
+            return Ok(hex::encode(hash.finalize()));
+        }
+        hash.update(&buffer[..n]);
+        each(&buffer[..n])?;
     }
-    result.map(|()| source.build)
+}
+
+fn sha256_file(file: &Path) -> Result<String> {
+    hash_through(file, |_| Ok(()))
+}
+
+fn copy_hashed(from: &Path, to: &Path) -> Result<String> {
+    use std::io::Write as _;
+    let mut out = std::fs::File::create(to).at(to)?;
+    let hash = hash_through(from, |bytes| out.write_all(bytes).at(to))?;
+    out.sync_all().at(to)?;
+    Ok(hash)
 }
 
 fn verify(file: &Path, check: &Check) -> Result<()> {
     match check {
         Check::Sha1(_) | Check::Md5(_) => Ok(()),
         Check::Sha256(want) => {
-            let mut hash = Sha256::new();
-            let mut from = std::fs::File::open(file).at(file)?;
-            let mut buffer = vec![0; 128 * 1024];
-            loop {
-                let n = std::io::Read::read(&mut from, &mut buffer).at(file)?;
-                if n == 0 {
-                    break;
-                }
-                hash.update(&buffer[..n]);
-            }
-            if hex::encode(hash.finalize()).eq_ignore_ascii_case(want) {
+            if sha256_file(file)?.eq_ignore_ascii_case(want) {
                 Ok(())
             } else {
                 Err(Error::Checksum(JAR.into()))
@@ -263,6 +434,7 @@ pub(super) fn ensure_java(
     version: &str,
     progress: Progress,
 ) -> Result<(PathBuf, u32)> {
+    progress(ProgressInfo::stage("Checking Java runtime"));
     let manifest = VersionManifest::fetch_for_launch(dirs)?;
     let entry = manifest
         .find(version)
@@ -301,7 +473,7 @@ pub(super) fn ensure_log4j(config: &ServerConfig, dir: &Path) -> Result<Option<&
             size: None,
             lzma: None,
         };
-        download_all("Downloading the server", vec![job], &|_| {})?;
+        download_all(DOWNLOADING, vec![job], &|_| {})?;
     }
     Ok(Some(name))
 }
@@ -364,5 +536,101 @@ mod tests {
         assert!(verify(&file, &Check::Sha256(sha.to_uppercase())).is_ok());
         assert!(verify(&file, &Check::Sha256("00".into())).is_err());
         assert!(verify(&file, &Check::Jar).is_err());
+    }
+
+    /// A place that has `build` and counts what is asked of it.
+    struct Shop {
+        build: std::cell::Cell<&'static str>,
+        up: std::cell::Cell<bool>,
+        asked: std::cell::Cell<u32>,
+        downloads: std::cell::Cell<u32>,
+    }
+
+    impl Shop {
+        fn new() -> Self {
+            Self {
+                build: std::cell::Cell::new("1"),
+                up: std::cell::Cell::new(true),
+                asked: Default::default(),
+                downloads: Default::default(),
+            }
+        }
+
+        fn install(&self, cache: &JarCache, dir: &Path, now: u64) -> Result<String> {
+            let find = || {
+                self.asked.set(self.asked.get() + 1);
+                if !self.up.get() {
+                    return Err(Error::Other("offline".into()));
+                }
+                Ok(Source {
+                    build: self.build.get().into(),
+                    url: String::new(),
+                    size: None,
+                    check: Check::Jar,
+                })
+            };
+            let download = |source: &Source, to: &Path| {
+                self.downloads.set(self.downloads.get() + 1);
+                std::fs::write(to, format!("jar {}", source.build)).at(to)
+            };
+            install_from(cache, dir, &|_| {}, now, &find, &download)
+        }
+
+        fn counts(&self) -> (u32, u32) {
+            (self.asked.get(), self.downloads.get())
+        }
+    }
+
+    #[test]
+    fn a_second_server_of_the_same_version_downloads_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(tmp.path());
+        let shop = Shop::new();
+        let cache = JarCache::new(&dirs, Software::Paper, "1.21.8").unwrap();
+        assert_eq!(
+            cache.jar,
+            tmp.path().join("cache/server-jars/paper-1.21.8.jar")
+        );
+        let jar = |dir: &str| std::fs::read_to_string(tmp.path().join(dir).join(JAR)).unwrap();
+        let day = RECHECK_SECS;
+        for dir in ["a", "b"] {
+            shop.install(&cache, &tmp.path().join(dir), day).unwrap();
+            assert_eq!(jar(dir), "jar 1");
+        }
+        assert_eq!(shop.counts(), (1, 1));
+        // Later the newest build is asked for, and only downloaded when it is another one.
+        shop.install(&cache, &tmp.path().join("c"), 2 * day)
+            .unwrap();
+        assert_eq!(shop.counts(), (2, 1));
+        shop.build.set("2");
+        let built = shop.install(&cache, &tmp.path().join("d"), 3 * day);
+        assert_eq!((built.unwrap().as_str(), jar("d").as_str()), ("2", "jar 2"));
+        assert_eq!((shop.counts(), jar("a").as_str()), ((3, 2), "jar 1"));
+        // Another software or version has a jar of its own.
+        let other = JarCache::new(&dirs, Software::Purpur, "1.21.8").unwrap();
+        shop.install(&other, &tmp.path().join("e"), 3 * day)
+            .unwrap();
+        assert_eq!(shop.counts(), (4, 3));
+        assert!(JarCache::new(&dirs, Software::Paper, "../../x").is_err());
+    }
+
+    #[test]
+    fn a_damaged_kept_jar_is_replaced_and_an_old_one_helps_offline() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shop = Shop::new();
+        let cache = JarCache::new(&DataDirs::new(tmp.path()), Software::Fabric, "1.21.8").unwrap();
+        let dir = tmp.path().join("a");
+        shop.install(&cache, &dir, 1).unwrap();
+        std::fs::write(&cache.jar, "damaged").unwrap();
+        shop.install(&cache, &dir, 1).unwrap();
+        assert_eq!(shop.counts(), (2, 2));
+        assert_eq!(std::fs::read_to_string(dir.join(JAR)).unwrap(), "jar 1");
+        shop.up.set(false);
+        let late = 5 * RECHECK_SECS;
+        assert_eq!(shop.install(&cache, &dir, late).unwrap(), "1");
+        cache.forget();
+        assert!(shop.install(&cache, &dir, late).is_err());
+        // Nothing half-done stays.
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
     }
 }

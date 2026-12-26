@@ -14,6 +14,9 @@ pub const MAX_UPLOAD_BYTES: u64 = 512 * 1024 * 1024;
 /// What Paper and Purpur run, as Modrinth names it.
 const PLUGIN_LOADERS: &[&str] = &["paper", "purpur", "spigot", "bukkit"];
 
+/// Search results at a time.
+const PAGE: usize = 20;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Addon {
     /// Without `.disabled`.
@@ -144,7 +147,7 @@ pub(super) fn add(
 }
 
 /// Search Modrinth for what this server can run.
-pub(super) fn search(config: &ServerConfig, text: &str) -> Result<SearchPage> {
+pub(super) fn search(config: &ServerConfig, text: &str, offset: usize) -> Result<SearchPage> {
     let (loader, loaders) = match config.software {
         Software::Vanilla => return Ok(SearchPage::default()),
         Software::Fabric => (Some(LoaderKind::Fabric), Vec::new()),
@@ -159,8 +162,13 @@ pub(super) fn search(config: &ServerConfig, text: &str) -> Result<SearchPage> {
         environment: loader.map(|_| Environment::Server),
         loader,
         loaders,
-        limit: 20,
-        project_type: ProjectType::Mod,
+        offset,
+        limit: PAGE,
+        project_type: if config.software == Software::Fabric {
+            ProjectType::Mod
+        } else {
+            ProjectType::Plugin
+        },
         ..SearchQuery::default()
     })
 }

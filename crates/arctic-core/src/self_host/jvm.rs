@@ -2,6 +2,7 @@
 
 use super::config::{JvmPreset, ServerConfig, Software};
 use crate::loaders::util::compare_versions;
+use crate::{Error, Result};
 
 /// Above this much memory Aikar's guide uses larger G1 regions.
 const LARGE_HEAP_MB: u32 = 12 * 1024;
@@ -44,6 +45,8 @@ pub fn flags(config: &ServerConfig, java_major: u32) -> Vec<String> {
             });
         }
     }
+    out.extend(split_args(&config.jvm_args).unwrap_or_default());
+    let mut add = |flags: &[&str]| out.extend(flags.iter().map(|f| (*f).to_owned()));
     add(&[
         "-Dfile.encoding=UTF-8",
         "-Dstdout.encoding=UTF-8",
@@ -55,6 +58,76 @@ pub fn flags(config: &ServerConfig, java_major: u32) -> Vec<String> {
         "-Dlog4j2.formatMsgNoLookups=true",
     ]);
     out
+}
+
+const MAX_ARGS_CHARS: usize = 4000;
+
+/// Arguments as typed, split at blanks outside of double quotes. `None`: a quote is left open.
+fn split_args(text: &str) -> Option<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    let (mut quoted, mut inside) = (false, false);
+    for c in text.chars() {
+        if c == '"' {
+            quoted = !quoted;
+        } else if c.is_whitespace() && !quoted {
+            inside = false;
+            continue;
+        }
+        if !inside {
+            out.push(String::new());
+            inside = true;
+        }
+        if c != '"'
+            && let Some(arg) = out.last_mut()
+        {
+            arg.push(c);
+        }
+    }
+    (!quoted).then_some(out)
+}
+
+/// The player's own arguments, when Java would take them as options. What is not an option would be
+/// taken for the program to run, and memory has a setting of its own.
+pub(super) fn check_args(text: &str) -> Result<String> {
+    // Pasted flags often come on several lines.
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let bad = |arg: &str| {
+        Err(Error::Other(format!(
+            "\"{arg}\" can't be used as a Java argument."
+        )))
+    };
+    if text.chars().count() > MAX_ARGS_CHARS || text.chars().any(char::is_control) {
+        return Err(Error::Other("Those Java arguments are too long.".into()));
+    }
+    let Some(args) = split_args(&text) else {
+        return Err(Error::Other(
+            "A quotation mark is missing in the Java arguments.".into(),
+        ));
+    };
+    let mut takes_value = false;
+    for arg in &args {
+        if std::mem::take(&mut takes_value) {
+            continue;
+        }
+        let lower = arg.to_ascii_lowercase();
+        if ["-xmx", "-xms"].iter().any(|own| lower.starts_with(own)) {
+            return Err(Error::Other(
+                "Set the memory with its slider, not in the Java arguments.".into(),
+            ));
+        }
+        if !arg.starts_with('-')
+            || arg.len() < 2
+            || matches!(lower.as_str(), "-jar" | "-cp" | "-classpath" | "--")
+        {
+            return bad(arg);
+        }
+        // `--add-opens java.base/java.lang=ALL-UNNAMED`
+        takes_value = lower.starts_with("--add-") && !lower.contains('=');
+    }
+    match args.last() {
+        Some(last) if takes_value => bad(last),
+        _ => Ok(text),
+    }
 }
 
 /// Aikar's flags without `AlwaysPreTouch`: that one takes all of the server's memory from the PC
@@ -124,6 +197,34 @@ mod tests {
         for preset in JvmPreset::ALL {
             let flags = flags(&config(preset, 3072), 21);
             assert!(has(&flags, "-Xms3072M") && has(&flags, "-Xmx3072M"));
+        }
+    }
+
+    #[test]
+    fn own_arguments_come_after_the_preset_and_cannot_replace_the_server() {
+        let c = ServerConfig {
+            jvm_args: check_args("-Da=1\n  \"-Db=two words\" --add-opens a/b=ALL-UNNAMED").unwrap(),
+            ..config(JvmPreset::Basic, 1024)
+        };
+        let flags = flags(&c, 21);
+        assert_eq!(
+            flags[2..6],
+            ["-Da=1", "-Db=two words", "--add-opens", "a/b=ALL-UNNAMED"]
+        );
+        assert_eq!(check_args("  ").unwrap(), "");
+        for bad in [
+            "evil.jar",
+            "-Da=1 Main",
+            "-jar",
+            "-cp x",
+            "-Xmx9G",
+            "-xms1G",
+            "@file",
+            "-",
+            "\"-Da",
+            "--add-opens",
+        ] {
+            assert!(check_args(bad).is_err(), "{bad}");
         }
     }
 

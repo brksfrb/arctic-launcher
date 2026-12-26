@@ -272,6 +272,8 @@ impl Tasks {
                     .map(|()| None)
                     .map_err(content_install_error)
             }
+            // Instances are never offered plugins; servers install them by themselves.
+            ProjectType::Plugin => Err(t!("common.error").to_owned()),
             ProjectType::Modpack => {
                 modpack::install_version(self.dirs(), &hit.project_id, Some(version), progress)
                     .map(|_| None)

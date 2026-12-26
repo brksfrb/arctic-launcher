@@ -1,10 +1,12 @@
 {
   "core.Backing up the world": "Back-up van de wereld maken",
+  "core.Checking Java runtime": "Java controleren",
   "core.Downloading plugins": "Plug-ins downloaden",
-  "core.Downloading the server": "Server downloaden",
+  "core.Downloading server jar": "Server-jar downloaden",
   "core.Installing from Modrinth": "Installeren vanaf Modrinth",
   "core.Java runtime": "Java installeren",
   "core.Looking up the server version": "Serverversie opzoeken",
-  "core.Preparing the server": "Server voorbereiden",
-  "core.Restoring the backup": "Back-up terugzetten"
+  "core.Preparing files": "Bestanden voorbereiden",
+  "core.Restoring the backup": "Back-up terugzetten",
+  "core.Starting server": "Server starten"
 }

@@ -16,6 +16,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use super::access::List;
+use super::files::{MAX_FILE_BYTES, MAX_TEXT_BYTES};
 use super::{Fields, Host, Line, NewServer, Settings, Software};
 use crate::{Error, Result, system};
 
@@ -25,6 +27,10 @@ const IO_TIMEOUT: Duration = Duration::from_secs(20);
 const HEARTBEAT: Duration = Duration::from_secs(15);
 const MAX_HEADERS: usize = 64;
 const MAX_LINE: u64 = 8 * 1024;
+/// How long a browser may leave a download alone, e.g. while it asks where to save it.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+/// Where Modrinth keeps the projects' icons.
+const ICONS: &str = "https://cdn.modrinth.com/";
 const MAX_JSON: u64 = 1024 * 1024;
 const MAX_CONNECTIONS: usize = 64;
 /// How much of a refused upload is read so the browser gets to see the answer.
@@ -161,6 +167,22 @@ impl Request<'_> {
         given.is_some_and(|given| same(given.as_bytes(), token.as_bytes()))
     }
 
+    /// The body as text, all of it.
+    fn text(&mut self) -> std::result::Result<String, Reply> {
+        if self.length > MAX_TEXT_BYTES {
+            return Err(Reply::error(413, "That file is too large."));
+        }
+        let mut text = String::new();
+        WholeBody(&mut self.body)
+            .read_to_string(&mut text)
+            .map_err(|_| Reply::error(400, "The request was cut off."))?;
+        Ok(text)
+    }
+
+    fn path_in_server(&self) -> &str {
+        self.query.get("path").map_or("", String::as_str)
+    }
+
     fn json<T: DeserializeOwned>(&mut self) -> std::result::Result<T, Reply> {
         if self.length > MAX_JSON {
             return Err(Reply::error(413, "That is too much data."));
@@ -230,6 +252,23 @@ fn serve(stream: &TcpStream, shared: &Shared) -> std::io::Result<()> {
             .unwrap_or(0);
         return stream_console(out, shared, id, since);
     }
+    let download = match (request.method.as_str(), path.as_slice()) {
+        ("GET", ["servers", id, "file"]) if request.query.contains_key("download") => {
+            let path = request.path_in_server();
+            let name = path.rsplit('/').next().unwrap_or(path);
+            Some((name, shared.host.open_file(id, path)))
+        }
+        ("GET", ["servers", id, "backups", name, "download"]) => {
+            Some((*name, shared.host.open_backup(id, name)))
+        }
+        _ => None,
+    };
+    if let Some((name, opened)) = download {
+        return match opened {
+            Ok((file, size)) => send_file(out, name, file, size),
+            Err(e) => send_json(out, &Reply::from(e)),
+        };
+    }
     let reply = route(shared, &mut request, &path).unwrap_or_else(|reply| reply);
     // Closing with unread data resets the connection, and the browser never sees the answer.
     if request.body.limit() <= MAX_DRAIN {
@@ -252,6 +291,38 @@ struct InstallBody {
 struct PropertiesBody {
     raw: Option<String>,
     fields: Option<Fields>,
+}
+
+#[derive(Deserialize)]
+struct PathBody {
+    path: String,
+}
+
+#[derive(Deserialize)]
+struct RenameBody {
+    path: String,
+    to: String,
+}
+
+#[derive(Deserialize)]
+struct ListBody {
+    name: String,
+    #[serde(default)]
+    reason: String,
+}
+
+fn settings(host: &Host, id: &str) -> Result<Value> {
+    let config = host.view(id)?.config;
+    Ok(json!({
+        "name": config.name,
+        "port": config.port,
+        "ram_mb": config.ram_mb,
+        "cpu_percent_cap": config.cpu_percent_cap,
+        "cpu_priority": config.cpu_priority,
+        "jvm_preset": config.jvm_preset,
+        "jvm_args": config.jvm_args,
+        "auto_backup": config.auto_backup,
+    }))
 }
 
 fn route(
@@ -290,9 +361,11 @@ fn route(
                 .map_err(|e| Reply::error(404, &e.to_string()))?;
             match (method.as_str(), rest) {
                 ("GET", []) => Reply::json(&view),
-                ("PATCH", []) => {
-                    let settings: Settings = request.json()?;
-                    Reply::json(&host.update(id, &settings)?)
+                ("GET", ["settings"]) => Reply(200, settings(host, id)?),
+                ("PUT", ["settings"]) => {
+                    let new: Settings = request.json()?;
+                    host.update(id, &new)?;
+                    Reply(200, settings(host, id)?)
                 }
                 ("POST", ["start"]) => {
                     host.start(id)?;
@@ -310,7 +383,14 @@ fn route(
                     host.kill(id)?;
                     Reply::done()
                 }
-                ("GET", ["stats"]) => Reply::json(&view.stats),
+                ("GET", ["stats"]) => Reply(
+                    200,
+                    json!({
+                        "stats": view.stats,
+                        "seconds": super::HISTORY,
+                        "history": host.history(id)?,
+                    }),
+                ),
                 ("POST", ["command"]) => {
                     let body: CommandBody = request.json()?;
                     host.command(id, &body.command)?;
@@ -339,23 +419,26 @@ fn route(
                     host.add_addon(id, &name, &mut body)?;
                     Reply(201, json!({ "ok": true }))
                 }
-                ("GET", ["addons", "search"]) => {
+                ("GET", ["modrinth", "search"]) => {
                     let text = request.query.get("q").map_or("", String::as_str);
-                    let page = host.search_addons(id, text)?;
+                    let offset = request.query.get("offset").and_then(|n| n.parse().ok());
+                    let page = host.search_addons(id, text, offset.unwrap_or(0))?;
                     let hits: Vec<Value> = page
                         .hits
                         .iter()
                         .map(|h| {
+                            // The page may load pictures from there and nowhere else.
+                            let icon = h.icon_url.as_ref().filter(|u| u.starts_with(ICONS));
                             json!({
                                 "project_id": h.project_id, "title": h.title,
                                 "description": h.description, "author": h.author,
-                                "downloads": h.downloads,
+                                "downloads": h.downloads, "icon": icon,
                             })
                         })
                         .collect();
                     Reply(200, json!({ "hits": hits, "total": page.total }))
                 }
-                ("POST", ["addons", "install"]) => {
+                ("POST", ["modrinth", "install"]) => {
                     let body: InstallBody = request.json()?;
                     Reply::json(&host.install_addon(id, &body.project_id)?)
                 }
@@ -366,6 +449,62 @@ fn route(
                     host.delete_addon(id, name)?;
                     Reply::done()
                 }
+                ("GET", ["files"]) => Reply::json(&host.list_files(id, request.path_in_server())?),
+                ("DELETE", ["files"]) => {
+                    host.delete_file(id, request.path_in_server())?;
+                    Reply::done()
+                }
+                ("POST", ["files", "mkdir"]) => {
+                    let body: PathBody = request.json()?;
+                    host.make_folder(id, &body.path)?;
+                    Reply(201, json!({ "ok": true }))
+                }
+                ("POST", ["files", "rename"]) => {
+                    let body: RenameBody = request.json()?;
+                    host.rename_file(id, &body.path, &body.to)?;
+                    Reply::done()
+                }
+                // `path` is where the file goes, its own name included.
+                ("POST", ["files", "upload"]) => {
+                    if request.length > MAX_FILE_BYTES {
+                        return Err(Reply::error(413, "That file is too large."));
+                    }
+                    let path = request.path_in_server().to_owned();
+                    if !request.query.contains_key("replace") && host.file_exists(id, &path)? {
+                        return Err(Reply::error(
+                            409,
+                            "Something with that name is already there.",
+                        ));
+                    }
+                    host.store_file(id, &path, &mut WholeBody(&mut request.body))?;
+                    Reply(201, json!({ "ok": true }))
+                }
+                ("GET", ["file"]) => Reply(
+                    200,
+                    json!({ "text": host.read_text(id, request.path_in_server())? }),
+                ),
+                ("PUT", ["file"]) => {
+                    let text = request.text()?;
+                    host.write_text(id, request.path_in_server(), &text)?;
+                    Reply::done()
+                }
+                (_, ["lists", list]) => {
+                    let list = List::from_id(list).ok_or_else(|| Reply::error(404, "Not found"))?;
+                    match method.as_str() {
+                        "GET" => {}
+                        "POST" => {
+                            let body: ListBody = request.json()?;
+                            host.change_list(id, list, &body.name, &body.reason, true)?;
+                        }
+                        "DELETE" => {
+                            let name = request.query.get("name").map_or("", String::as_str);
+                            host.change_list(id, list, name, "", false)?;
+                        }
+                        _ => return Err(Reply::error(405, "Method not allowed")),
+                    }
+                    Reply::json(&host.listed(id, list)?)
+                }
+                ("GET", ["worlds"]) => Reply::json(&host.worlds(id)?),
                 ("GET", ["backups"]) => Reply::json(&host.backups(id)?),
                 ("POST", ["backups"]) => {
                     let Reply(_, value) = Reply::json(&host.backup(id)?);
@@ -412,7 +551,7 @@ fn stream_console(
     }) else {
         return send_json(out, &Reply::error(404, "That server no longer exists."));
     };
-    head(out, 200, "text/event-stream", None)?;
+    head(out, 200, "text/event-stream", None, "")?;
     let event = |line: &Line| {
         let text = Value::from(&*line.text);
         format!("id: {}\ndata: {text}\n\n", line.seq)
@@ -444,6 +583,7 @@ fn reason(status: u16) -> &'static str {
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        409 => "Conflict",
         413 => "Content Too Large",
         _ => "Internal Server Error",
     }
@@ -453,32 +593,64 @@ fn head(
     mut out: &TcpStream,
     status: u16,
     content_type: &str,
-    length: Option<usize>,
+    length: Option<u64>,
+    more: &str,
 ) -> std::io::Result<()> {
     let length = length
         .map(|n| format!("Content-Length: {n}\r\n"))
         .unwrap_or_default();
     let reason = reason(status);
-    // The page is one file and only ever talks to this server.
+    // The page is one file and only ever talks to this server; the icons in the store are the one
+    // thing it shows from elsewhere.
     let head = format!(
         "HTTP/1.1 {status} {reason}\r\n\
          Content-Type: {content_type}\r\n\
-         {length}\
+         {length}{more}\
          Connection: close\r\n\
          Cache-Control: no-store\r\n\
          X-Content-Type-Options: nosniff\r\n\
          X-Frame-Options: DENY\r\n\
          Referrer-Policy: no-referrer\r\n\
          Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; \
-         style-src 'unsafe-inline'; img-src data:; connect-src 'self'; \
+         style-src 'unsafe-inline'; img-src data: {ICONS}; connect-src 'self'; \
          base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n\r\n"
     );
     out.write_all(head.as_bytes())
 }
 
 fn send(mut out: &TcpStream, status: u16, content_type: &str, body: &[u8]) -> std::io::Result<()> {
-    head(out, status, content_type, Some(body.len()))?;
+    head(out, status, content_type, Some(body.len() as u64), "")?;
     out.write_all(body)?;
+    out.flush()
+}
+
+/// A file to save. It is never shown: what is in it could be a page of someone else's.
+fn send_file(
+    mut out: &TcpStream,
+    name: &str,
+    file: std::fs::File,
+    size: u64,
+) -> std::io::Result<()> {
+    out.set_write_timeout(Some(DOWNLOAD_TIMEOUT))?;
+    let name: String = name
+        .bytes()
+        .map(|b| match b {
+            b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' | b'.' | b'-' | b'_' => {
+                char::from(b).to_string()
+            }
+            b => format!("%{b:02X}"),
+        })
+        .collect();
+    let disposition = format!("Content-Disposition: attachment; filename*=UTF-8''{name}\r\n");
+    head(
+        out,
+        200,
+        "application/octet-stream",
+        Some(size),
+        &disposition,
+    )?;
+    // Not more than was announced: a log may grow meanwhile.
+    std::io::copy(&mut file.take(size), &mut out)?;
     out.flush()
 }
 
@@ -694,15 +866,27 @@ mod tests {
         let (status, answer) = c.send("POST", "servers", refused.to_string().as_bytes());
         assert_eq!(status, 400);
         assert!(answer["error"].as_str().unwrap().contains("EULA"));
-        let (status, changed) = c.send("PATCH", &format!("servers/{id}"), br#"{"ram_mb": 1536}"#);
+        let (status, changed) = c.send(
+            "PUT",
+            &format!("servers/{id}/settings"),
+            br#"{"ram_mb": 1536}"#,
+        );
         assert_eq!((status, &changed["ram_mb"]), (200, &json!(1536)));
         assert_eq!(
-            c.send("PATCH", &format!("servers/{id}"), br#"{"ram_mb": 1}"#)
-                .0,
+            c.send(
+                "PUT",
+                &format!("servers/{id}/settings"),
+                br#"{"ram_mb": 1}"#
+            )
+            .0,
             400
         );
         let (_, stats) = c.get(&format!("servers/{id}/stats"));
-        assert_eq!(stats["state"], "offline");
+        assert_eq!(stats["stats"]["state"], "offline");
+        assert_eq!(
+            (&stats["seconds"], &stats["history"]),
+            (&json!(60), &json!([]))
+        );
         assert_eq!(c.get("servers/nope/stats").0, 404);
         assert_eq!(c.get(&format!("servers/{id}/nope")).0, 404);
         let command = br#"{"command": "say hi"}"#;
@@ -764,6 +948,191 @@ mod tests {
     }
 
     #[test]
+    fn files_are_browsed_edited_and_uploaded() {
+        let c = client();
+        let id = c.create();
+        let base = format!("servers/{id}");
+        let names = |path: &str| -> Vec<String> {
+            let (status, list) = c.get(&format!("{base}/files?path={path}"));
+            assert_eq!(status, 200, "{list}");
+            let list = list.as_array().unwrap();
+            list.iter()
+                .map(|e| e["name"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let post = |what: &str, body: Value| {
+            c.send(
+                "POST",
+                &format!("{base}/files/{what}"),
+                body.to_string().as_bytes(),
+            )
+            .0
+        };
+        assert!(names("").contains(&"server.properties".to_owned()));
+        assert_eq!(post("mkdir", json!({ "path": "plugins" })), 201);
+        assert_eq!(post("mkdir", json!({ "path": "plugins" })), 400);
+        let file = format!("{base}/file?path=plugins%2Fa.yml");
+        assert_eq!(c.send("PUT", &file, "kar: ❄\n".as_bytes()).0, 200);
+        assert_eq!(c.get(&file).1["text"], "kar: ❄\n");
+        let upload = |query: &str| {
+            c.send("POST", &format!("{base}/files/upload?path={query}"), b"up")
+                .0
+        };
+        assert_eq!(upload("plugins%2Fa.yml"), 409);
+        assert_eq!(upload("plugins%2Fa.yml&replace=1"), 201);
+        assert_eq!(upload("plugins%2Fb%20c.txt"), 201);
+        assert_eq!(names("plugins"), ["a.yml", "b c.txt"]);
+        let to = json!({ "path": "plugins/a.yml", "to": "plugins/z.yml" });
+        assert_eq!(post("rename", to), 200);
+        let gone = format!("{base}/files?path=plugins%2Fb%20c.txt");
+        assert_eq!(c.send("DELETE", &gone, b"").0, 200);
+        assert_eq!(names("plugins"), ["z.yml"]);
+        // The port in the file counts for the launcher as well.
+        let properties = format!("{base}/file?path=server.properties");
+        assert_eq!(c.send("PUT", &properties, b"server-port=25777\n").0, 200);
+        assert_eq!(c.get(&base).1["port"], 25777);
+        assert_eq!(c.send("PUT", &properties, b"server-port=80\n").0, 400);
+    }
+
+    #[test]
+    fn no_request_leaves_the_servers_folder() {
+        let c = client();
+        let id = c.create();
+        let base = format!("servers/{id}");
+        let folder = c.host.folder(&id).unwrap();
+        let outside = folder.parent().unwrap().join("outside.txt");
+        std::fs::write(&outside, "outside").unwrap();
+        for path in [
+            "..%2Foutside.txt",
+            "../outside.txt",
+            "%2e%2e%2foutside.txt",
+            "plugins/../../outside.txt",
+            "..%5Coutside.txt",
+            "%2Fetc%2Fpasswd",
+            "C%3A%5CWindows",
+            "..",
+        ] {
+            for (method, what) in [
+                ("GET", "files?"),
+                ("DELETE", "files?"),
+                ("GET", "file?"),
+                ("PUT", "file?"),
+                ("GET", "file?download=1&"),
+                ("POST", "files/upload?"),
+                ("POST", "files/upload?replace=1&"),
+            ] {
+                let (status, _) = c.send(method, &format!("{base}/{what}path={path}"), b"x");
+                assert_eq!(status, 400, "{method} {what}{path}");
+            }
+        }
+        for body in [
+            json!({ "path": "../x", "to": "x" }),
+            json!({ "path": "server.properties", "to": "../x" }),
+        ] {
+            let body = body.to_string();
+            for what in ["mkdir", "rename"] {
+                // `mkdir` takes the path alone; the second body names a file that is there.
+                let path = format!("{base}/files/{what}");
+                assert_eq!(c.send("POST", &path, body.as_bytes()).0, 400);
+            }
+        }
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "outside");
+        assert!(folder.join("server.properties").is_file());
+        assert!(!folder.parent().unwrap().join("x").exists());
+    }
+
+    #[test]
+    fn files_and_backups_are_downloaded_as_they_are() {
+        let c = client();
+        let id = c.create();
+        let folder = c.host.folder(&id).unwrap();
+        std::fs::write(folder.join("kar ❄.html"), "<b>x</b>").unwrap();
+        let ask = |path: &str, token: &str| {
+            c.raw(
+                format!(
+                    "GET /api/servers/{id}/{path}token={token} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n",
+                    c.panel.port
+                )
+                .as_bytes(),
+            )
+        };
+        let file = "file?path=kar%20%E2%9D%84.html&download=1&";
+        assert_eq!(ask(file, "no").0, 401);
+        assert_eq!(ask(file, &c.panel.token), (200, "<b>x</b>".into()));
+        let mut stream = TcpStream::connect(("127.0.0.1", c.panel.port)).unwrap();
+        write!(
+            stream,
+            "GET /api/servers/{id}/{file}token={} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n",
+            c.panel.token, c.panel.port
+        )
+        .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        assert!(
+            answer.contains("attachment; filename*=UTF-8''kar%20%E2%9D%84.html\r\n"),
+            "{answer}"
+        );
+        assert_eq!(
+            ask("backups/..%2Fserver.json/download?", &c.panel.token).0,
+            400
+        );
+        assert_eq!(ask("backups/none.zip/download?", &c.panel.token).0, 400);
+    }
+
+    #[test]
+    fn settings_are_read_and_changed_as_a_whole_or_not_at_all() {
+        let c = client();
+        let path = format!("servers/{}/settings", c.create());
+        let (_, before) = c.get(&path);
+        assert_eq!(before["jvm_args"], "");
+        let put = |body: Value| c.send("PUT", &path, body.to_string().as_bytes());
+        let (status, after) = put(json!({
+            "name": "Yeni", "port": 25600, "ram_mb": 1024, "cpu_percent_cap": 40,
+            "jvm_preset": "zgc", "jvm_args": "-Da=b", "cpu_priority": "low", "auto_backup": true
+        }));
+        assert_eq!(status, 200, "{after}");
+        assert_eq!(c.get(&path).1, after);
+        assert_eq!(
+            (&after["port"], &after["jvm_args"]),
+            (&json!(25600), &json!("-Da=b"))
+        );
+        for bad in [
+            json!({ "port": 25601, "jvm_args": "-jar evil.jar" }),
+            json!({ "port": 80, "name": "x" }),
+            json!({ "port": 25601, "cpu_percent_cap": 5 }),
+        ] {
+            assert_eq!(put(bad).0, 400);
+        }
+        assert_eq!(c.get(&path).1, after);
+        let properties = path.replace("settings", "properties");
+        assert_eq!(c.get(&properties).1["fields"]["server-port"], 25600);
+    }
+
+    #[test]
+    fn player_lists_are_edited_while_the_server_is_off() {
+        let c = client();
+        let id = c.create();
+        c.host
+            .set_raw_properties(&id, "online-mode=false\n")
+            .unwrap();
+        for list in ["ops", "whitelist", "banned"] {
+            let path = format!("servers/{id}/lists/{list}");
+            assert_eq!(c.get(&path), (200, json!([])));
+            let (status, now) = c.send("POST", &path, br#"{"name":"Steve","reason":"why"}"#);
+            assert_eq!((status, &now[0]["name"]), (200, &json!("Steve")), "{now}");
+            for bad in ["", "a b", "x\nstop", "../x"] {
+                let body = json!({ "name": bad }).to_string();
+                assert_eq!(c.send("POST", &path, body.as_bytes()).0, 400, "{bad:?}");
+            }
+            assert_eq!(
+                c.send("DELETE", &format!("{path}?name=steve"), b""),
+                (200, json!([]))
+            );
+        }
+        assert_eq!(c.get(&format!("servers/{id}/lists/other")).0, 404);
+    }
+
+    #[test]
     fn a_cut_off_upload_is_not_kept() {
         let c = client();
         let base = format!("servers/{}/addons", c.create());
@@ -781,6 +1150,31 @@ mod tests {
         stream.read_to_string(&mut answer).unwrap();
         assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
         assert_eq!(c.get(&base).1, json!([]));
+
+        // The same for the file manager, and what was there stays.
+        let folder = c.host.folder(base.split('/').nth(1).unwrap()).unwrap();
+        std::fs::write(folder.join("a.txt"), "whole").unwrap();
+        for request in [
+            "PUT /api/{server}/file?path=a.txt",
+            "POST /api/{server}/files/upload?replace=1&path=a.txt",
+        ] {
+            let request = request.replace("{server}", base.strip_suffix("/addons").unwrap());
+            let mut stream = TcpStream::connect(("127.0.0.1", c.panel.port)).unwrap();
+            write!(
+                stream,
+                "{request} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nContent-Length: 9\r\n\r\nhalf",
+                c.panel.port, c.panel.token
+            )
+            .unwrap();
+            stream.shutdown(std::net::Shutdown::Write).unwrap();
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).unwrap();
+            assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(folder.join("a.txt")).unwrap(),
+            "whole"
+        );
     }
 
     #[test]
@@ -795,6 +1189,10 @@ mod tests {
         let (status, made) = c.send("POST", &base, b"");
         assert_eq!(status, 201);
         std::fs::write(&level, "two").unwrap();
+        assert_eq!(
+            c.get(&format!("servers/{id}/worlds")).1,
+            json!([{ "name": "world", "size": 3 }])
+        );
         let name = made["name"].as_str().unwrap();
         assert_eq!(c.get(&base).1[0]["name"], name);
         assert_eq!(

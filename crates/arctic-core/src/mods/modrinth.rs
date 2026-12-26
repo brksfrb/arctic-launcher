@@ -276,7 +276,7 @@ pub(super) fn search_facets(query: &SearchQuery) -> String {
     }
     if (matches!(
         query.project_type,
-        ProjectType::Mod | ProjectType::Modpack | ProjectType::DataPack
+        ProjectType::Mod | ProjectType::Modpack | ProjectType::DataPack | ProjectType::Plugin
     ) || query.strict_version)
         && !query.game_version.trim().is_empty()
     {

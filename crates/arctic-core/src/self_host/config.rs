@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::subdomain;
+use super::{jvm, subdomain};
 use crate::storage::{DataDirs, load_json, save_json};
 use crate::{Error, Result};
 
@@ -116,6 +116,9 @@ pub struct ServerConfig {
     pub auto_backup: bool,
     #[serde(default)]
     pub jvm_preset: JvmPreset,
+    /// Java arguments of the player's own, after the preset's.
+    #[serde(default)]
+    pub jvm_args: String,
     /// The downloaded server build; `None` until the first download is done.
     #[serde(default)]
     pub build: Option<String>,
@@ -156,6 +159,9 @@ pub struct Settings {
     pub cpu_percent_cap: Option<u8>,
     pub cpu_priority: Option<CpuPriority>,
     pub jvm_preset: Option<JvmPreset>,
+    pub jvm_args: Option<String>,
+    /// Applied by [`Host::update`](super::Host::update): no other server may have it.
+    pub port: Option<u16>,
     pub auto_backup: Option<bool>,
 }
 
@@ -196,6 +202,7 @@ impl ServerConfig {
             subdomain: subdomain::generate(&taken),
             auto_backup: false,
             jvm_preset: JvmPreset::default(),
+            jvm_args: String::new(),
             build: None,
         })
     }
@@ -216,6 +223,9 @@ impl ServerConfig {
         }
         out.cpu_priority = settings.cpu_priority.unwrap_or(out.cpu_priority);
         out.jvm_preset = settings.jvm_preset.unwrap_or(out.jvm_preset);
+        if let Some(args) = &settings.jvm_args {
+            out.jvm_args = jvm::check_args(args)?;
+        }
         out.auto_backup = settings.auto_backup.unwrap_or(out.auto_backup);
         Ok(out)
     }

@@ -156,6 +156,8 @@ impl VersionInfo {
                 .loaders
                 .iter()
                 .any(|l| PackKind::Shader.loaders().contains(&l.as_str())),
+            // For servers, never for an instance.
+            ProjectType::Plugin => false,
         };
         game_ok && loader_ok
     }

@@ -49,6 +49,24 @@ fn worlds(dir: &Path) -> Vec<String> {
     out
 }
 
+/// A world folder of the server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct World {
+    pub name: String,
+    pub size: u64,
+}
+
+/// The world folders with what they take on the disk.
+pub(super) fn world_sizes(dir: &Path) -> Vec<World> {
+    worlds(dir)
+        .into_iter()
+        .map(|name| World {
+            size: super::files::folder_size(&dir.join(&name)),
+            name,
+        })
+        .collect()
+}
+
 pub(super) fn has_worlds(dir: &Path) -> bool {
     !worlds(dir).is_empty()
 }
@@ -169,6 +187,14 @@ fn path_of(dir: &Path, name: &str) -> Result<PathBuf> {
     } else {
         Err(Error::Other("That backup no longer exists.".into()))
     }
+}
+
+/// An open backup and its size, to send it.
+pub(super) fn open(dir: &Path, name: &str) -> Result<(File, u64)> {
+    let path = path_of(dir, name)?;
+    let file = File::open(&path).at(&path)?;
+    let size = file.metadata().at(&path)?.len();
+    Ok((file, size))
 }
 
 pub(super) fn delete(dir: &Path, name: &str) -> Result<()> {

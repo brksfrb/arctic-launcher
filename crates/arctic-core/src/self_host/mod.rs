@@ -5,13 +5,17 @@
 //! ([`config`]). Nothing here blocks for long except what says so: starting and downloading run on
 //! threads of their own and show up in [`ServerView`].
 
+pub mod access;
 mod addons;
 mod backups;
 pub mod config;
 pub mod console;
+pub mod files;
 mod guard;
 mod jvm;
+mod lan;
 pub mod panel;
+mod players;
 pub mod properties;
 mod server;
 mod software;
@@ -25,11 +29,12 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 pub use addons::{Addon, MAX_UPLOAD_BYTES};
-pub use backups::Backup;
+pub use backups::{Backup, World};
 pub use config::{CpuPriority, JvmPreset, NewServer, ServerConfig, Settings, Software};
 pub use console::Line;
+pub use players::Player;
 pub use properties::Fields;
-pub use server::{Activity, STOP_WAIT, State, Stats, any_active};
+pub use server::{Activity, HISTORY, STOP_WAIT, Sample, State, Stats, any_active};
 pub use software::versions;
 
 use crate::error::IoContext;
@@ -53,10 +58,16 @@ pub struct ServerView {
     pub activity: Option<Activity>,
     /// Why it stopped or couldn't start.
     pub error: Option<String>,
+    /// The port a running server listens on; the one it will use while it is off.
+    pub active_port: u16,
+    /// For this PC.
     pub local_address: String,
+    /// For friends in the same network; `None` without one.
+    pub lan_address: Option<String>,
     /// What works right now: the public name once its tunnel is up, `localhost` until then.
     pub join_address: String,
     pub tunnel: TunnelState,
+    pub players: Vec<Player>,
     /// "plugins", "mods" or nothing.
     pub addons_dir: Option<&'static str>,
 }
@@ -164,6 +175,15 @@ impl Host {
     /// Change settings; they apply the next time the server starts.
     pub fn update(&self, id: &str, settings: &Settings) -> Result<ServerView> {
         let server = self.server(id)?;
+        if let Some(port) = settings.port {
+            // Everything else is checked first, so a refused change changes nothing.
+            server.config().with(settings, system::total_memory_mb())?;
+            self.0.set_port(&server, port)?;
+            let path = server.dir.join(properties::FILE);
+            let mut file = Properties::load(&path)?;
+            file.set("server-port", &port.to_string());
+            file.save(&path)?;
+        }
         {
             let mut config = lock(&server.config);
             let changed = config.with(settings, system::total_memory_mb())?;
@@ -340,9 +360,9 @@ impl Host {
         addons::delete(&server.config(), &server.dir, name)
     }
 
-    /// Search Modrinth for what the server can run. Asks the network.
-    pub fn search_addons(&self, id: &str, text: &str) -> Result<SearchPage> {
-        addons::search(&self.server(id)?.config(), text)
+    /// Search Modrinth for what the server can run, from the result at `offset` on. Asks the network.
+    pub fn search_addons(&self, id: &str, text: &str, offset: usize) -> Result<SearchPage> {
+        addons::search(&self.server(id)?.config(), text, offset)
     }
 
     /// Install from Modrinth with dependencies; blocks until done. Returns the titles.
@@ -365,12 +385,109 @@ impl Host {
         self.server(id)?.backup()
     }
 
+    /// The world folders and their sizes; reads through all of them.
+    pub fn worlds(&self, id: &str) -> Result<Vec<World>> {
+        Ok(backups::world_sizes(&self.server(id)?.dir))
+    }
+
+    /// An open backup and its size.
+    pub fn open_backup(&self, id: &str, name: &str) -> Result<(std::fs::File, u64)> {
+        backups::open(&self.server(id)?.dir, name)
+    }
+
     pub fn restore_backup(&self, id: &str, name: &str) -> Result<()> {
         self.server(id)?.restore(name)
     }
 
     pub fn delete_backup(&self, id: &str, name: &str) -> Result<()> {
         backups::delete(&self.server(id)?.dir, name)
+    }
+
+    // -------------------------------------------------------------- files
+
+    /// What is in a folder of the server (`path` empty: its own folder).
+    pub fn list_files(&self, id: &str, path: &str) -> Result<Vec<files::Entry>> {
+        files::list(&self.server(id)?.dir, path)
+    }
+
+    /// An open file and its size.
+    pub fn open_file(&self, id: &str, path: &str) -> Result<(std::fs::File, u64)> {
+        files::open(&self.server(id)?.dir, path)
+    }
+
+    pub fn read_text(&self, id: &str, path: &str) -> Result<String> {
+        files::read_text(&self.server(id)?.dir, path)
+    }
+
+    /// Save a text file; a new one when there is none.
+    pub fn write_text(&self, id: &str, path: &str, text: &str) -> Result<()> {
+        if path == properties::FILE {
+            // Its port counts for the launcher too.
+            return self.set_raw_properties(id, text);
+        }
+        self.change_files(id, |dir| files::write_text(dir, path, text))
+    }
+
+    pub fn file_exists(&self, id: &str, path: &str) -> Result<bool> {
+        files::exists(&self.server(id)?.dir, path)
+    }
+
+    /// Store a file read from `from`, replacing one of the same name once all of it is there.
+    pub fn store_file(&self, id: &str, path: &str, from: &mut dyn std::io::Read) -> Result<()> {
+        let server = self.server(id)?;
+        let received = files::receive(&server.dir, path, from)?;
+        // Waits: a long upload must not fail because a backup is running.
+        let _files = lock(&server.files);
+        received.keep()
+    }
+
+    pub fn make_folder(&self, id: &str, path: &str) -> Result<()> {
+        self.change_files(id, |dir| files::make_folder(dir, path))
+    }
+
+    pub fn rename_file(&self, id: &str, from: &str, to: &str) -> Result<()> {
+        self.change_files(id, |dir| files::rename(dir, from, to))
+    }
+
+    /// Delete a file, or a folder with everything in it.
+    pub fn delete_file(&self, id: &str, path: &str) -> Result<()> {
+        self.change_files(id, |dir| files::delete(dir, path))
+    }
+
+    fn change_files(&self, id: &str, change: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+        let server = self.server(id)?;
+        let _files = server.files.try_lock().map_err(|_| server::in_use())?;
+        change(&server.dir)
+    }
+
+    // ------------------------------------------------------------ players
+
+    pub fn listed(&self, id: &str, list: access::List) -> Result<Vec<access::Listed>> {
+        let server = self.server(id)?;
+        access::check_version(&server.config().mc_version)?;
+        access::read(&server.dir, list)
+    }
+
+    /// Put a player on a list (`reason`: only for bans) or take them off it. A running server
+    /// carries it out itself; this waits for it. Off, a name may be looked up at Mojang.
+    pub fn change_list(
+        &self,
+        id: &str,
+        list: access::List,
+        name: &str,
+        reason: &str,
+        on: bool,
+    ) -> Result<()> {
+        self.server(id)?.change_list(list, name.trim(), reason, on)
+    }
+
+    /// What a running server used in the last [`HISTORY`] seconds, oldest first.
+    pub fn history(&self, id: &str) -> Result<Vec<Sample>> {
+        Ok(lock(&self.server(id)?.live)
+            .history
+            .iter()
+            .copied()
+            .collect())
     }
 }
 
@@ -379,12 +496,22 @@ impl Inner {
         let config = server.config();
         let tunnel = self.tunnel.state(&server.id);
         let live = lock(&server.live);
+        let port = live.port.unwrap_or(config.port);
+        // From the process's start until the server says it is ready.
+        let starting = live.activity.is_none() && live.stats.state == State::Starting;
         ServerView {
             stats: live.stats,
-            activity: live.activity.clone(),
+            activity: if starting {
+                Some(Activity::stage("Starting server"))
+            } else {
+                live.activity.clone()
+            },
             error: live.error.clone(),
-            local_address: format!("localhost:{}", config.port),
-            join_address: tunnel::join_address(&tunnel, &config.subdomain, config.port),
+            active_port: port,
+            local_address: format!("localhost:{port}"),
+            lan_address: lan::address().map(|ip| format!("{ip}:{port}")),
+            players: live.players.clone(),
+            join_address: tunnel::join_address(&tunnel, &config.subdomain, port),
             tunnel,
             addons_dir: config.software.addons_dir(),
             config,

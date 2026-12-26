@@ -1,5 +1,6 @@
 //! One server's life: preparing, starting, running and ending its Java process.
 
+use std::collections::VecDeque;
 use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -13,8 +14,9 @@ use serde::Serialize;
 use super::config::ServerConfig;
 use super::console::Console;
 use super::guard::{self, Guard, Meter};
+use super::players::{self, Player};
 use super::tunnel::TunnelRequest;
-use super::{Inner, backups, jvm, properties, software};
+use super::{Inner, access, backups, jvm, properties, software};
 use crate::error::IoContext;
 use crate::{Error, ProgressInfo, Result};
 
@@ -23,6 +25,10 @@ pub const STOP_WAIT: Duration = Duration::from_secs(15);
 /// After SIGTERM, where there is such a thing.
 const TERM_WAIT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(100);
+const SPEED_EVERY: Duration = Duration::from_millis(400);
+/// How long a running server may take to carry out a change of its player lists; the name may have
+/// to be looked up at Mojang first.
+const LIST_WAIT: Duration = Duration::from_secs(5);
 const SAMPLE_EVERY: Duration = Duration::from_secs(1);
 /// How long a running server may take to write its worlds out for a backup.
 const SAVE_WAIT: Duration = Duration::from_secs(30);
@@ -55,12 +61,72 @@ pub struct Stats {
     pub uptime_seconds: u64,
 }
 
+/// What a server used in one second.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Sample {
+    pub cpu_percent: f32,
+    pub ram_mb: u64,
+}
+
+/// How many samples are kept, one a second.
+pub const HISTORY: usize = 60;
+
 /// Something slow that is going on (a download, a backup).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Activity {
     /// English; the launcher translates it.
     pub stage: String,
     pub percent: Option<u8>,
+    /// Downloaded and to download; 0 when it is no download or the size is unknown.
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    /// 0 until it is known.
+    pub bytes_per_second: u64,
+}
+
+impl Activity {
+    pub(super) fn stage(stage: &str) -> Self {
+        Self {
+            stage: stage.to_owned(),
+            percent: None,
+            bytes_done: 0,
+            bytes_total: 0,
+            bytes_per_second: 0,
+        }
+    }
+}
+
+/// How fast a download goes, over the last moments.
+#[derive(Default)]
+struct Speed {
+    stage: String,
+    last: Option<(Instant, u64)>,
+    per_second: u64,
+}
+
+impl Speed {
+    fn at(&mut self, stage: &str, now: Instant, bytes: u64) -> u64 {
+        if self.stage != stage {
+            *self = Self {
+                stage: stage.to_owned(),
+                ..Self::default()
+            };
+        }
+        let Some((since, before)) = self.last else {
+            self.last = Some((now, bytes));
+            return 0;
+        };
+        let passed = now.duration_since(since);
+        if passed >= SPEED_EVERY {
+            let new = (bytes.saturating_sub(before) as f64 / passed.as_secs_f64()) as u64;
+            self.per_second = match self.per_second {
+                0 => new,
+                old => (old + new) / 2,
+            };
+            self.last = Some((now, bytes));
+        }
+        self.per_second
+    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -75,7 +141,13 @@ enum Order {
 pub(super) struct Live {
     pub stats: Stats,
     pub activity: Option<Activity>,
+    speed: Speed,
     pub error: Option<String>,
+    /// The port the process was started with.
+    pub port: Option<u16>,
+    pub players: Vec<Player>,
+    /// Oldest first.
+    pub history: VecDeque<Sample>,
     order: Order,
     restart: bool,
     /// Deleted: it must not start again from a page that still shows it.
@@ -147,16 +219,25 @@ impl Server {
             .saturating_mul(100)
             .checked_div(total)
             .map(|n| n.min(100) as u8);
-        lock(&self.live).activity = Some(Activity {
+        let mut live = lock(&self.live);
+        let bytes_per_second = if p.bytes_total > 0 {
+            live.speed.at(p.stage, Instant::now(), p.bytes_done)
+        } else {
+            0
+        };
+        live.activity = Some(Activity {
             stage: p.stage.to_owned(),
             percent,
+            bytes_done: p.bytes_done,
+            bytes_total: p.bytes_total,
+            bytes_per_second,
         });
     }
 
     /// Get the server ready to start: its jar, its Java and its log configuration.
     /// The caller holds `files`.
     pub fn prepare(&self, host: &Inner) -> Result<(PathBuf, u32, Option<&'static str>)> {
-        let _busy = self.busy("Preparing the server");
+        let _busy = self.busy(software::PREPARING);
         let show = |p: ProgressInfo<'_>| self.show(&p);
         let config = self.config();
         if config.build.is_none() || !self.dir.join(software::JAR).is_file() {
@@ -166,6 +247,7 @@ impl Server {
             config.save(&self.dir)?;
         }
         let (java, major) = software::ensure_java(&host.dirs, &config.mc_version, &show)?;
+        show(ProgressInfo::stage(software::PREPARING));
         let log4j = software::ensure_log4j(&config, &self.dir)?;
         Ok((java, major, log4j))
     }
@@ -283,6 +365,7 @@ impl Server {
                 std::thread::spawn(move || feed(stdin, &rx));
             }
             live.input = Some(tx);
+            live.port = Some(config.port);
             (child, process)
         };
         log::info!(
@@ -303,6 +386,7 @@ impl Server {
             let (server, host) = (Arc::clone(self), Arc::clone(&host.tunnel));
             std::thread::spawn(move || {
                 server.console.pump(BufReader::new(out), |line| {
+                    server.follow_players(line);
                     if is_ready_line(line) && server.set_running() {
                         host.open(&tunnel);
                     }
@@ -314,6 +398,13 @@ impl Server {
             std::thread::spawn(move || server.console.pump(BufReader::new(err), |_| {}));
         }
         self.watch(&mut child, &process)
+    }
+
+    fn follow_players(&self, line: &str) {
+        players::event(line, |event| {
+            let now = crate::auth::now_secs();
+            players::follow(&mut lock(&self.live).players, &event, now);
+        });
     }
 
     fn set_running(&self) -> bool {
@@ -366,6 +457,14 @@ impl Server {
                 if let Some(usage) = usage {
                     live.stats.cpu_percent = meter.percent(now, usage.cpu, cores);
                     live.stats.ram_mb = usage.memory_bytes / (1024 * 1024);
+                    let sample = Sample {
+                        cpu_percent: live.stats.cpu_percent,
+                        ram_mb: live.stats.ram_mb,
+                    };
+                    if live.history.len() == HISTORY {
+                        live.history.pop_front();
+                    }
+                    live.history.push_back(sample);
                 }
             }
             let order = lock(&self.live).order;
@@ -467,14 +566,66 @@ impl Server {
         Ok(())
     }
 
+    /// Put `name` on a player list or take it off. A running server does it itself.
+    pub fn change_list(
+        &self,
+        list: access::List,
+        name: &str,
+        reason: &str,
+        on: bool,
+    ) -> Result<()> {
+        if !players::valid_name(name) {
+            return Err(Error::Other("That isn't a valid Minecraft name.".into()));
+        }
+        let reason = access::check_reason(reason)?;
+        access::check_version(&self.config().mc_version)?;
+        match self.state() {
+            State::Running => {
+                // Read while the server may be writing it: a damaged file is one to look at again.
+                let done = || access::has(&self.dir, list, name).is_ok_and(|has| has == on);
+                if done() {
+                    return Ok(());
+                }
+                self.command(&if on {
+                    list.add_command(name, &reason)
+                } else {
+                    list.remove_command(name)
+                })?;
+                let until = Instant::now() + LIST_WAIT;
+                while !done() {
+                    if Instant::now() >= until {
+                        return Err(Error::Other(
+                            "The server did not confirm that. The console says why.".into(),
+                        ));
+                    }
+                    std::thread::sleep(POLL);
+                }
+                Ok(())
+            }
+            State::Offline => {
+                // Looked up before the files are held: it may take a while.
+                let who = on
+                    .then(|| access::identify(&self.dir, name, crate::skins::api::find_player))
+                    .transpose()?;
+                let _files = self.files.try_lock().map_err(|_| in_use())?;
+                if self.state() != State::Offline {
+                    return Err(wait_for_it());
+                }
+                match who {
+                    Some((name, uuid)) => access::add(&self.dir, list, &name, uuid, &reason),
+                    None => access::remove(&self.dir, list, name),
+                }
+            }
+            State::Starting | State::Stopping => Err(wait_for_it()),
+        }
+    }
+
     /// Pack the worlds. A running server writes them out first and leaves them alone meanwhile.
     pub fn backup(&self) -> Result<backups::Backup> {
         let _files = self.files.try_lock().map_err(|_| in_use())?;
         let state = self.state();
         if matches!(state, State::Starting | State::Stopping) {
-            return Err(Error::Other(
-                "Wait until the server has started or stopped.".into(),
-            ));
+            return Err(wait_for_it());
         }
         let _busy = self.busy("Backing up the world");
         let running = state == State::Running;
@@ -524,6 +675,10 @@ fn wait_for_save(lines: &Receiver<super::console::Line>) -> bool {
 
 fn offline() -> Error {
     Error::Other("The server is not running.".into())
+}
+
+fn wait_for_it() -> Error {
+    Error::Other("Wait until the server has started or stopped.".into())
 }
 
 pub(super) fn in_use() -> Error {
@@ -614,6 +769,19 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_speed_follows_the_last_moments_and_starts_over_with_a_new_stage() {
+        let start = Instant::now();
+        let mut speed = Speed::default();
+        let ms = |n| start + Duration::from_millis(n);
+        assert_eq!(speed.at("a", ms(0), 0), 0);
+        assert_eq!(speed.at("a", ms(100), 5_000), 0, "too soon to tell");
+        assert_eq!(speed.at("a", ms(1000), 10_000), 10_000);
+        assert_eq!(speed.at("a", ms(2000), 40_000), 20_000);
+        assert_eq!(speed.at("a", ms(2100), 41_000), 20_000);
+        assert_eq!(speed.at("b", ms(2200), 50), 0);
+    }
 
     #[test]
     fn the_ready_line_is_recognized_in_every_style() {

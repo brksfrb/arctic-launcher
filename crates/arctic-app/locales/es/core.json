@@ -1,10 +1,12 @@
 {
   "core.Backing up the world": "Haciendo copia del mundo",
+  "core.Checking Java runtime": "Comprobando Java",
   "core.Downloading plugins": "Descargando plugins",
-  "core.Downloading the server": "Descargando el servidor",
+  "core.Downloading server jar": "Descargando el jar del servidor",
   "core.Installing from Modrinth": "Instalando desde Modrinth",
   "core.Java runtime": "Instalando Java",
   "core.Looking up the server version": "Buscando la versión del servidor",
-  "core.Preparing the server": "Preparando el servidor",
-  "core.Restoring the backup": "Restaurando la copia"
+  "core.Preparing files": "Preparando archivos",
+  "core.Restoring the backup": "Restaurando la copia",
+  "core.Starting server": "Iniciando el servidor"
 }

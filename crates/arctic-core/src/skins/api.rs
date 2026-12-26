@@ -161,18 +161,23 @@ pub fn texture(url: &str) -> Result<Vec<u8>> {
         .read_to_vec()?)
 }
 
-/// Any player's current skin by in-game name (public API, no sign-in).
-pub fn player_skin(username: &str) -> Result<(Vec<u8>, Variant)> {
+/// A player as Mojang knows them.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Player {
+    /// The UUID, without dashes.
+    pub id: String,
+    /// With its real upper and lower case.
+    pub name: String,
+}
+
+/// Look a player up by in-game name (public API, no sign-in).
+pub fn find_player(username: &str) -> Result<Player> {
     let name = username.trim();
     if name.is_empty()
         || name.len() > 16
         || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     {
         return Err(Error::Other("That isn't a valid Minecraft name.".into()));
-    }
-    #[derive(Deserialize)]
-    struct Lookup {
-        id: String,
     }
     let resp = agent()
         .get(&format!("{NAME_LOOKUP_URL}/{name}"))
@@ -183,9 +188,14 @@ pub fn player_skin(username: &str) -> Result<(Vec<u8>, Variant)> {
     if resp.status().as_u16() == 404 || resp.status().as_u16() == 204 {
         return Err(Error::Other(format!("No player named {name}.")));
     }
-    let lookup: Lookup = read_ok(resp)?;
-    let (url, variant) = session_skin(&lookup.id)?
-        .ok_or_else(|| Error::Other(format!("{name} uses a default skin.")))?;
+    read_ok(resp)
+}
+
+/// Any player's current skin by in-game name (public API, no sign-in).
+pub fn player_skin(username: &str) -> Result<(Vec<u8>, Variant)> {
+    let player = find_player(username)?;
+    let (url, variant) = session_skin(&player.id)?
+        .ok_or_else(|| Error::Other(format!("{} uses a default skin.", username.trim())))?;
     Ok((texture(&url)?, variant))
 }
 
