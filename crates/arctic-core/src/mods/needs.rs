@@ -317,6 +317,7 @@ mod tests {
             loaders: &["neoforge"],
             game_version: "1.21.1",
             loader_name: "NeoForge",
+            loader_version: None,
         };
         let plan = crate::mods::resolve::resolve(
             "iris",
