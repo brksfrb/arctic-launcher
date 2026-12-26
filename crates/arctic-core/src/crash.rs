@@ -5013,7 +5013,14 @@ pub struct ReportRun<'a> {
     pub mods: Option<&'a str>,
     /// Recent mod file changes, one per line (see `mods::history::report_lines`).
     pub mod_updates: Option<&'a str>,
+    /// The freeze snapshot or hang dump written in the last seconds before a hang kill (exit code
+    /// 0xCFFFFFFF, or the shutdown hook did not run). Kept out of the log tail so it is never trimmed.
+    pub final_snapshot: Option<&'a str>,
 }
+
+/// Room for the final freeze/hang evidence, next to the 8 KB log tail.
+pub const FINAL_SNAPSHOT_BYTES: usize = 12 * 1024;
+const FINAL_SNAPSHOT_HEADER: &str = "---- final freeze or hang before exit ----";
 
 /// Lines of the game log's end that are sent.
 const REPORT_LOG_LINES: usize = 150;
@@ -5515,6 +5522,11 @@ impl Report {
                 priority.push_str(&scrub(head_of(&diagnosis.detail, 2048), &own));
                 priority.push('\n');
             }
+        }
+        if let Some(snapshot) = run.final_snapshot.filter(|s| !s.trim().is_empty()) {
+            priority.push_str(&format!("\n{FINAL_SNAPSHOT_HEADER}\n"));
+            priority.push_str(&scrub(head_of_lines(snapshot, FINAL_SNAPSHOT_BYTES), &own));
+            priority.push('\n');
         }
         let runtime_lines = java_runtime_lines(&all);
         if !runtime_lines.is_empty() {

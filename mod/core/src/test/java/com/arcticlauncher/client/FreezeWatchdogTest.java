@@ -455,4 +455,46 @@ class FreezeWatchdogTest {
 		assertTrue(dumps.isEmpty(), dumps.toString());
 		assertFalse(text.contains("== All other threads"), text);
 	}
+
+	@Test void aFreezeThatEndsBeforeTheFirstLoopSampleStillRecordsOneStack() throws Exception {
+		java.util.function.Function<Thread, StackTraceElement[]> saved = FreezeWatchdog.stackSource;
+		FreezeWatchdog.stackSource = t -> new StackTraceElement[] {new StackTraceElement("net.minecraft.Foo", "bar", "Foo.java", 1)};
+		final long beat = System.nanoTime() - 2_300_000_000L;
+		FreezeWatchdog.Watch watch = new FreezeWatchdog.Watch(Thread.currentThread(), dir.resolve("zero").toFile()) {
+			@Override long progress() { return beat + 2_300_000_000L; } // recovered before the loop looked
+		};
+		try {
+			watch.freeze(beat);
+			File[] files = dir.resolve("zero").toFile().listFiles((d, n) -> n.startsWith("freeze-") && n.endsWith(".txt"));
+			assertEquals(1, files.length);
+			String text = read(files[0].toPath());
+			assertTrue(text.contains("samples: 1 "), text);
+			assertTrue(text.contains("mostly in net.minecraft.Foo.bar"), text);
+			assertFalse(text.contains("no stack captured"), text);
+		} finally {
+			FreezeWatchdog.stackSource = saved;
+		}
+	}
+
+	@Test void aFreezeKilledRightAfterDetectionHasASnapshotOnDisk() throws Exception {
+		java.util.function.Function<Thread, StackTraceElement[]> saved = FreezeWatchdog.stackSource;
+		FreezeWatchdog.stackSource = t -> new StackTraceElement[] {new StackTraceElement("net.minecraft.Foo", "bar", "Foo.java", 1)};
+		final long beat = System.nanoTime();
+		FreezeWatchdog.Watch watch = new FreezeWatchdog.Watch(Thread.currentThread(), dir.resolve("killed").toFile()) {
+			@Override long progress() { return beat; }
+			@Override void pause(long ms) { throw new IllegalStateException("killed"); }
+		};
+		try {
+			try {
+				watch.freeze(beat);
+			} catch (IllegalStateException expected) { }
+			File[] files = dir.resolve("killed").toFile().listFiles((d, n) -> n.startsWith("freeze-") && n.endsWith(".txt"));
+			assertEquals(1, files.length);
+			String text = read(files[0].toPath());
+			assertTrue(text.contains("samples: 1 "), text);
+			assertTrue(text.contains("net.minecraft.Foo.bar"), text);
+		} finally {
+			FreezeWatchdog.stackSource = saved;
+		}
+	}
 }

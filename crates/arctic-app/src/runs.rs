@@ -71,6 +71,8 @@ pub struct Run {
     pub java: Option<String>,
     /// The player requested a stop; the resulting exit is not a crash.
     killed: bool,
+    /// When the game process ended (for the final freeze/hang snapshot window).
+    ended_at: Option<SystemTime>,
 }
 
 impl Run {
@@ -175,6 +177,7 @@ impl Run {
             ),
             None => format!("{j}\n{}", self.run_summary(written.is_some())),
         });
+        let final_snapshot = self.final_snapshot(code);
         let instance_dir = self.instance_dir.as_deref();
         let index = instance_dir
             .map(arctic_core::mods::index_path)
@@ -193,8 +196,27 @@ impl Run {
                 diagnostics: Some(&self.exit_diagnostics),
                 mods: Some(&mods),
                 mod_updates: mod_updates.as_deref(),
+                final_snapshot: final_snapshot.as_deref(),
             },
         )
+    }
+
+    /// The last freeze snapshot or hang dump before a hang kill (exit 0xCFFFFFFF, or the shutdown
+    /// hook did not run), for the report's priority part, which the log-tail trimming never cuts.
+    fn final_snapshot(&self, code: Option<i32>) -> Option<String> {
+        let log = self
+            .log
+            .iter()
+            .map(|l| l.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let hook_missing = crash::ShutdownHook::from_log(&log) == crash::ShutdownHook::DidNotRun;
+        let killed_by_os = code.is_some_and(|c| c as u32 == 0xCFFF_FFFF);
+        if !(killed_by_os || hook_missing) {
+            return None;
+        }
+        let ended = self.ended_at.unwrap_or_else(SystemTime::now);
+        final_snapshot_before(&self.game_dir, self.started, ended)
     }
 
     /// How the run went, for a crash that left no error text: how long the game lived, how much it
@@ -291,6 +313,65 @@ impl Run {
         }
         text
     }
+}
+
+/// How long before the process ended a freeze/hang file can have been written and still be blamed.
+const FINAL_SNAPSHOT_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+/// Clock slack for files written while the process was going down.
+const FINAL_SNAPSHOT_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The newest of `arctic-hang.txt` and `logs/arctic-freezes/freeze-*.txt` (this run's only) that was
+/// written within 60 s before `ended`. A stale snapshot is never returned: it describes something else.
+fn final_snapshot_before(
+    game_dir: &std::path::Path,
+    since: SystemTime,
+    ended: SystemTime,
+) -> Option<String> {
+    let earliest = ended
+        .checked_sub(FINAL_SNAPSHOT_WINDOW)
+        .unwrap_or(since)
+        .max(since);
+    let latest = ended + FINAL_SNAPSHOT_GRACE;
+    let mut best: Option<(SystemTime, std::path::PathBuf, bool)> = None;
+    let mut consider = |path: std::path::PathBuf, hang: bool| {
+        let Ok(meta) = std::fs::metadata(&path) else {
+            return;
+        };
+        let Ok(modified) = meta.modified() else {
+            return;
+        };
+        if !meta.is_file()
+            || meta.len() > 4 * 1024 * 1024
+            || modified < earliest
+            || modified > latest
+        {
+            return;
+        }
+        if best.as_ref().is_none_or(|(t, _, _)| modified > *t) {
+            best = Some((modified, path, hang));
+        }
+    };
+    consider(game_dir.join("arctic-hang.txt"), true);
+    if let Ok(entries) = std::fs::read_dir(game_dir.join("logs").join("arctic-freezes")) {
+        for e in entries.filter_map(Result::ok) {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("freeze-") && name.ends_with(".txt") {
+                consider(e.path(), false);
+            }
+        }
+    }
+    let (_, path, hang) = best?;
+    let text = std::fs::read_to_string(&path).ok()?;
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    Some(if hang {
+        format!("---- {name} ----\n{text}")
+    } else {
+        format!(
+            "---- logs/arctic-freezes/{name} ----\n{}",
+            freeze_snapshot(&text)
+        )
+    })
 }
 
 /// The sidecar survives long sessions and resource reloads that push the dump out of the UI log.
@@ -1017,6 +1098,7 @@ impl Runs {
             exit_diagnostics: ExitDiagnostics::default(),
             java: None,
             killed: false,
+            ended_at: None,
         });
         self.next_id
     }
@@ -1192,6 +1274,7 @@ impl ArcticApp {
                     return;
                 }
                 let code = run.reported_exit_code(code, killed);
+                run.ended_at = Some(ended_at);
                 run.exit_diagnostics = diagnostics;
                 run.state = RunState::Ended;
                 let instance_id = run.instance_id.clone();
@@ -1935,6 +2018,99 @@ C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134
         assert_eq!(code, None);
         assert!(run.killed);
         assert!(run.exit_diagnosis(code, false).is_none());
+    }
+
+    fn set_mtime(path: &std::path::Path, at: SystemTime) {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    }
+
+    #[test]
+    fn final_snapshot_takes_fresh_freeze_and_hang_but_never_stale_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let freezes = dir.path().join("logs").join("arctic-freezes");
+        std::fs::create_dir_all(&freezes).unwrap();
+        let ended = SystemTime::now();
+        let started = ended - Duration::from_secs(3600);
+        let freeze = freezes.join("freeze-20261226-130445-223.txt");
+        let hang = dir.path().join("arctic-hang.txt");
+        std::fs::write(
+            &freeze,
+            "Arctic: game froze for 2.3s, mostly in a.B.c\nsamples: 1",
+        )
+        .unwrap();
+        std::fs::write(&hang, "hang dump text").unwrap();
+
+        // Fresh: 10 s before the exit.
+        set_mtime(&freeze, ended - Duration::from_secs(10));
+        set_mtime(&hang, ended - Duration::from_secs(40));
+        let text = final_snapshot_before(dir.path(), started, ended).unwrap();
+        assert!(text.contains("freeze-20261226-130445-223.txt"), "{text}");
+        assert!(!text.contains("hang dump text"), "newest wins: {text}");
+
+        // The hang dump is newer than the freeze.
+        set_mtime(&hang, ended - Duration::from_secs(2));
+        let text = final_snapshot_before(dir.path(), started, ended).unwrap();
+        assert!(text.contains("hang dump text"), "{text}");
+
+        // Stale: both more than 60 s before the exit.
+        set_mtime(&freeze, ended - Duration::from_secs(61));
+        set_mtime(&hang, ended - Duration::from_secs(300));
+        assert!(final_snapshot_before(dir.path(), started, ended).is_none());
+        // Stale freeze alone, stale hang alone.
+        std::fs::remove_file(&hang).unwrap();
+        assert!(final_snapshot_before(dir.path(), started, ended).is_none());
+        std::fs::remove_file(&freeze).unwrap();
+        std::fs::write(&hang, "hang dump text").unwrap();
+        set_mtime(&hang, ended - Duration::from_secs(90));
+        assert!(final_snapshot_before(dir.path(), started, ended).is_none());
+        // Fresh by the clock but from before this run started.
+        set_mtime(&hang, ended - Duration::from_secs(10));
+        assert!(final_snapshot_before(dir.path(), ended - Duration::from_secs(5), ended).is_none());
+    }
+
+    #[test]
+    fn hang_kill_report_carries_the_final_snapshot_past_the_log_tail() {
+        let dir = tempfile::tempdir().unwrap();
+        let freezes = dir.path().join("logs").join("arctic-freezes");
+        std::fs::create_dir_all(&freezes).unwrap();
+        let mut runs = Runs::default();
+        let id = runs.start("x", "26.3", "X".into(), dir.path().into());
+        let run = runs.get_mut(id).unwrap();
+        let ended = SystemTime::now();
+        run.started = ended - Duration::from_secs(720);
+        run.ended_at = Some(ended);
+        let freeze = freezes.join("freeze-20261226-130445-223.txt");
+        std::fs::write(
+            &freeze,
+            "Arctic: game froze for 2.3s, mostly in net.minecraft.Final.marker\nsamples: 1 client-thread stacks",
+        )
+        .unwrap();
+        set_mtime(&freeze, ended - Duration::from_secs(5));
+        // A long log pushes everything else out of the report's tail.
+        run.push_log((0..400).map(|i| LogLine {
+            level: Level::Info,
+            text: format!("[Render thread/INFO]: filler line {i} {}", "x".repeat(80)),
+        }));
+        let report = run.crash_report("Game exited with code -805306369", Some(-805306369));
+        assert!(report.log.contains("final freeze or hang before exit"));
+        assert!(report.log.contains("net.minecraft.Final.marker"));
+
+        // A normal crash exit (hook ran, other code) gets no such section.
+        let mut runs = Runs::default();
+        let id = runs.start("x", "26.3", "X".into(), dir.path().into());
+        let run = runs.get_mut(id).unwrap();
+        run.started = ended - Duration::from_secs(720);
+        run.ended_at = Some(ended);
+        assert!(run.final_snapshot(Some(1)).is_none());
+        assert!(run.final_snapshot(Some(-805306369)).is_some());
+        // The same dump is stale for an exit a day later.
+        run.ended_at = Some(ended + Duration::from_secs(86400));
+        assert!(run.final_snapshot(Some(-805306369)).is_none());
     }
 
     #[test]
