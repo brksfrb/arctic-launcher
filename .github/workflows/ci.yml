@@ -214,17 +214,17 @@ jobs:
           cat .github/gradle.properties >> "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties"
       # Loom stores game downloads outside modules-2. Keep them out of the shared
       # artifact sent to every job. The merged and mapped jars can be rebuilt offline.
-      - name: Restore Loom downloads for 26.4
+      - name: Restore Loom downloads for 26.4.1
         if: steps.warm-cache.outputs.cache-hit != 'true'
         id: loom-264
         uses: actions/cache/restore@v4
         with: &loom-264-inputs
           path: |
             ~/.gradle/caches/fabric-loom/mojang_versions_manifest.json
-            ~/.gradle/caches/fabric-loom/26.4/mojang_minecraft_info.json
-            ~/.gradle/caches/fabric-loom/26.4/minecraft-client.jar
-            ~/.gradle/caches/fabric-loom/26.4/minecraft-server.jar
-          key: loom-downloads-26.4-v1
+            ~/.gradle/caches/fabric-loom/26.4.1/mojang_minecraft_info.json
+            ~/.gradle/caches/fabric-loom/26.4.1/minecraft-client.jar
+            ~/.gradle/caches/fabric-loom/26.4.1/minecraft-server.jar
+          key: loom-downloads-26.4.1-v1
       - name: Resolve Gradle dependencies for every target
         id: warm-resolve
         if: steps.warm-cache.outputs.cache-hit != 'true'
@@ -234,13 +234,13 @@ jobs:
           complete=true
           # Resolving 30+ Loom targets leaves game jars, mapped jars and project build state
           # behind. Keep the disk footprint small (this job once ran out of space on Blink), so drop everything but the Maven artifacts
-          # (and the 26.4 downloads cached above) after each target.
+          # (and the 26.4.1 downloads cached above) after each target.
           loom="$HOME/.gradle/caches/fabric-loom"
           trim_disk() {
             mod/gradlew --stop >/dev/null 2>&1 || true
             if [ -d "$loom" ]; then
-              find "$loom" -mindepth 1 -maxdepth 1 ! -name mojang_versions_manifest.json ! -name 26.4 -exec rm -rf {} +
-              find "$loom/26.4" -mindepth 1 -maxdepth 1 ! -name mojang_minecraft_info.json ! -name minecraft-client.jar ! -name minecraft-server.jar -exec rm -rf {} + 2>/dev/null || true
+              find "$loom" -mindepth 1 -maxdepth 1 ! -name mojang_versions_manifest.json ! -name 26.4.1 -exec rm -rf {} +
+              find "$loom/26.4.1" -mindepth 1 -maxdepth 1 ! -name mojang_minecraft_info.json ! -name minecraft-client.jar ! -name minecraft-server.jar -exec rm -rf {} + 2>/dev/null || true
             fi
             find mod -type d \( -name .gradle -o -name build -o -name .loom-cache \) -not -path '*/src/*' -prune -exec rm -rf {} + 2>/dev/null || true
             rm -rf "$HOME/.gradle/caches/transforms-"* "$HOME/.gradle/caches/jars-"* "$HOME/.gradle/caches/build-cache-"* "$HOME/.gradle/daemon"
@@ -260,7 +260,7 @@ jobs:
           df -h "$HOME" || true
           mod/gradlew --stop
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
-      - name: Save Loom downloads for 26.4
+      - name: Save Loom downloads for 26.4.1
         if: steps.warm-resolve.outputs.complete == 'true' && steps.loom-264.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with: *loom-264-inputs
@@ -412,8 +412,8 @@ jobs:
       - *extract-warm-artifact
       - *restore-warm-cache
       - *gradle-network
-      - name: Restore Loom downloads for 26.4
-        if: matrix.version == '26.4'
+      - name: Restore Loom downloads for 26.4.1
+        if: matrix.version == '26.4.1'
         uses: actions/cache/restore@v4
         with: *loom-264-inputs
       - name: Compile and check mod hooks
