@@ -48,10 +48,8 @@
 <% } %>		"ServerStatusPingerMixin",
 		"ServerPingPoolMixin",
 		"PlayerTabOverlayMixin",
-		//#if MC >= 1.21.9
-		"PlayerHeadAlignMixin",
-		//#endif
-		"PlayerTierMixin",
+<% if (playerHeadAlign) { %>		"PlayerHeadAlignMixin",
+<% } %>		"PlayerTierMixin",
 <% if (lightEngine) { %>		"LightEngineMixin",
 <% } %><% if (debugEntries) { %>		"DebugEntriesMixin",
 <% } %><% if (debugText) { %>		"DebugTextMixin",
@@ -100,10 +98,8 @@
 		"ScreenMixin"<% } %>,
 		"TitleScreenMixin",
 <% if (restyleWidgets) { %>		"SelectWorldScreenMixin",
-		//#if MC >= 1.20
-		"ServerSelectionListMixin",
-		//#endif
-<% } %>
+<% if (serverSelectionList) { %>		"ServerSelectionListMixin",
+<% } %><% } %>
 <% if (widgetAlpha) { %>		"WidgetAlphaAccess",
 <% } %>		"ServerTimeMixin",
 		"TotemPopMixin",

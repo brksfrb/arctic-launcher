@@ -42,6 +42,8 @@ import zipfile
 from pathlib import Path
 
 MOD = Path(__file__).resolve().parent
+sys.path.insert(0, str(MOD / "tools"))
+import check_mixin_jars  # noqa: E402
 DIST = MOD / "dist"
 PACK = DIST / "arctic-client.pack"
 MAGIC = b"ARCTICPACK1\n"
@@ -99,6 +101,9 @@ def build_one(root, target):
     with zipfile.ZipFile(built) as jar:
         if not SCENES and has_chatcopy_proof(jar):
             return f"{version}: development proof leaked into release jar"
+    broken = check_mixin_jars.check_jar(built)
+    if broken:
+        return f"{version}: mixin config check failed:\n" + "\n".join(broken)
     shutil.copyfile(built, DIST / f"arctic-mod-{version}.jar")
     print(f"== {version} (covers {covers}) in {time.time() - started:.0f}s", flush=True)
     return None
@@ -202,6 +207,10 @@ def pack(targets, fresh=None, base=None):
         with zipfile.ZipFile(path) as z:
             if not SCENES and has_chatcopy_proof(z):
                 sys.exit(f"{version}: development proof cannot be packed for release")
+        broken = check_mixin_jars.check_jar(path)
+        if broken:
+            sys.exit(f"{version}: mixin config check failed:\n" + "\n".join(broken))
+        with zipfile.ZipFile(path) as z:
             jars[version] = [add(i.filename, None if i.is_dir() else z.read(i)) for i in z.infolist()]
     index = json.dumps({"jars": jars, "sizes": sizes}, separators=(",", ":"), sort_keys=True).encode()
     raw = MAGIC + struct.pack("<I", len(index)) + index + b"".join(files)
