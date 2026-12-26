@@ -21,6 +21,7 @@ pub mod java_guard;
 pub mod malware;
 pub mod modpack;
 mod modrinth;
+mod needs;
 pub mod pack_groups;
 pub mod pack_index;
 pub mod pack_info;
@@ -332,16 +333,17 @@ fn install_selected(
         loader_name: loader.label(),
     };
     let current = ModIndex::load(index)?;
-    let installed = installed_projects(&current, mods_dir);
+    let installed = needs::enabled_projects(&current, mods_dir);
     let source = resolve::Modrinth {
         loaders: &loaders,
         game_version,
     };
-    let plan = match version_id {
+    let mut dropped = Vec::new();
+    let mut plan = match version_id {
         Some(id) => resolve::resolve_version(id, target, &installed, &source)?,
         None => {
             let mut plan = resolve::resolve(project_id, target, &installed, &source)?;
-            let dropped = settle_breaks(
+            dropped = settle_breaks(
                 &mut plan,
                 mods_dir,
                 &owned_files(&current),
@@ -353,6 +355,18 @@ fn install_selected(
             plan
         }
     };
+    let left = needs::prune_unmet(
+        &mut plan,
+        &needs::enabled_projects(&current, mods_dir),
+        &dropped,
+        mods_dir,
+    );
+    for l in &left {
+        progress(ProgressInfo::stage(&l.notice()));
+    }
+    if let Some(l) = left.iter().find(|l| l.requested) {
+        return Err(Error::Other(l.notice()));
+    }
     let (mods, jobs) = prepare(&plan, mods_dir)?;
     let mods = with_project_info(mods);
 
@@ -478,7 +492,7 @@ fn install_many_inner(
 ) -> Result<(Vec<InstalledMod>, Vec<Failed>)> {
     progress(ProgressInfo::stage("Finding mods"));
     let current = ModIndex::load(index)?;
-    let mut installed = installed_projects(&current, mods_dir);
+    let mut installed = needs::enabled_projects(&current, mods_dir);
     if retarget {
         installed = not_moving(installed, projects);
     }
@@ -491,6 +505,19 @@ fn install_many_inner(
         mods_dir,
     );
     apply_dropped(&dropped, game_version, mods_dir, index, progress, true);
+    let mut plan = plan;
+    let left = needs::prune_unmet(
+        &mut plan,
+        &needs::enabled_projects(&current, mods_dir),
+        &dropped,
+        mods_dir,
+    );
+    for l in left {
+        progress(ProgressInfo::stage(&l.notice()));
+        if l.requested {
+            failed.push((l.project.clone(), Error::Other(l.notice())));
+        }
+    }
     if plan.is_empty() {
         return Ok((Vec::new(), failed));
     }
