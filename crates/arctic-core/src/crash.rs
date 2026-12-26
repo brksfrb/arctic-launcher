@@ -1164,7 +1164,8 @@ fn class_tweaker_namespace(text: &str) -> Option<(Diagnosis, String)> {
     }
     // The loader's tree: top-level "\t- id version", nested "\t   \\-- id version" / "|-- " / "+-- ".
     let top = TOP.get_or_init(|| Regex::new(r"^\s*- (\S+) (\S+)\s*$").unwrap());
-    let nested = NESTED.get_or_init(|| Regex::new(r"^[\s|]*[\\+]-- (\S+)(?: (\S+))?\s*$").unwrap());
+    let nested =
+        NESTED.get_or_init(|| Regex::new(r"^[\s|]*[|\\+]-- (\S+)(?: (\S+))?\s*$").unwrap());
     struct Entry {
         id: String,
         version: String,
@@ -1196,10 +1197,23 @@ fn class_tweaker_namespace(text: &str) -> Option<(Diagnosis, String)> {
         }
     }
     let game = running_game(text);
+    // A top-level mod maps to itself; a nested module to the top-level mod whose subtree holds it.
+    // Under several parents, prefer one built for another Minecraft version, else the first.
     let parent_of = |id: &str| -> Option<usize> {
-        tree.iter()
-            .position(|e| e.id == id)
-            .or_else(|| tree.iter().position(|e| e.children.iter().any(|n| n == id)))
+        if let Some(i) = tree.iter().position(|e| e.id == id) {
+            return Some(i);
+        }
+        let parents: Vec<usize> = (0..tree.len())
+            .filter(|&i| tree[i].children.iter().any(|n| n == id))
+            .collect();
+        parents
+            .iter()
+            .copied()
+            .find(|&i| {
+                game.as_deref()
+                    .is_some_and(|g| other_game_version_in_suffix(&tree[i].version, g).is_some())
+            })
+            .or_else(|| parents.first().copied())
     };
     let mut offenders: Vec<(String, String)> = Vec::new();
     for id in &named {
@@ -1240,7 +1254,7 @@ fn class_tweaker_namespace(text: &str) -> Option<(Diagnosis, String)> {
     if let Some(game) = game.as_deref() {
         for e in &tree {
             if offenders.iter().any(|(id, _)| *id == e.id)
-                || e.id == "minecraft"
+                || matches!(e.id.as_str(), "minecraft" | "fabricloader" | "java")
                 || !e.version.contains('+')
             {
                 continue;
@@ -1264,8 +1278,12 @@ fn class_tweaker_namespace(text: &str) -> Option<(Diagnosis, String)> {
             join(&unknown)
         )
     } else {
-        let mut built: Vec<&str> = mismatched.iter().map(|(_, v)| v.as_str()).collect();
-        built.dedup();
+        let mut built: Vec<&str> = Vec::new();
+        for (_, v) in &mismatched {
+            if !built.contains(&v.as_str()) {
+                built.push(v.as_str());
+            }
+        }
         let names: Vec<String> = mismatched.iter().map(|(n, _)| n.clone()).collect();
         let verb = if names.len() == 1 { "is" } else { "are" };
         if built.len() == 1 {
@@ -12776,14 +12794,16 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
     }
 
     const CLASS_TWEAKER_LOG: &str = "[10:00:00] [main/INFO] (FabricLoader) Loading Minecraft 26.1 with Fabric Loader 0.18.1
-[10:00:00] [main/INFO] (FabricLoader) Loading 5 mods:
+[10:00:00] [main/INFO] (FabricLoader) Loading 6 mods:
 \t- arctic 0.7.11
 \t- fabric-api 0.145.0+26.1
 \t- iris 1.10.7+mc1.21.11
 \t- minecraft 26.1
 \t- sodium 0.8.6+mc1.21.11
-\t   \\-- fabric-lifecycle-events-v1 2.6.15
-\t   +-- fabric-rendering-fluids-v1 3.1.0
+\t   |-- fabric-lifecycle-events-v1 2.6.15
+\t   |    \\-- fabric-api-base 0.4.64
+\t   \\-- fabric-rendering-fluids-v1 3.1.0
+\t- zzz-lib 1.0.0
 [10:00:02] [main/ERROR] (FabricLoader) Uncaught exception in thread \"main\"
 java.lang.RuntimeException: Failed to read classTweaker file from mod fabric-lifecycle-events-v1
 \tat net.fabricmc.loader.impl.FabricLoaderImpl.setup(FabricLoaderImpl.java:200)
@@ -12818,6 +12838,26 @@ Caused by: net.fabricmc.loader.impl.lib.classtweaker.api.ClassTweakerFormatExcep
                 .unwrap()
                 .title
                 .starts_with("Sodium 0.8.6 and Iris")
+        );
+        // A module printed with "|--" or nested deeper still maps to sodium.
+        for id in ["fabric-rendering-fluids-v1", "fabric-api-base"] {
+            let nested = CLASS_TWEAKER_LOG.replace(
+                "from mod fabric-lifecycle-events-v1",
+                &format!("from mod {id}"),
+            );
+            assert_eq!(
+                diagnose(&nested).unwrap().mods,
+                vec!["sodium".to_owned(), "iris".to_owned()]
+            );
+        }
+        // The same module under two parents maps to the one built for another version.
+        let shared = CLASS_TWEAKER_LOG.replace(
+            "\t- zzz-lib 1.0.0\n",
+            "\t- zzz-lib 1.0.0\n\t   |-- fabric-lifecycle-events-v1 2.6.15\n",
+        );
+        assert_eq!(
+            diagnose(&shared).unwrap().title,
+            "Sodium 0.8.6 and Iris 1.10.7 are built for 1.21.11, not 26.1"
         );
         // The reverse direction reads the same.
         let reverse = CLASS_TWEAKER_LOG.replace(
