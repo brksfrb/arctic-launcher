@@ -1085,5 +1085,12 @@
   "mods.hide_toasts_narrator": "Narrator toggle",
   "mods.hide_toasts_narrator_desc": "Itago ang pop-up ng narrator on/off.",
   "mods.hide_toasts_system": "Ibang babala ng system",
-  "mods.hide_toasts_system_desc": "Itago ang ibang mga system notice ng Mojang."
+  "mods.hide_toasts_system_desc": "Itago ang ibang mga system notice ng Mojang.",
+  "mods.music_controls": "Mga kontrol sa playback",
+  "mods.music_play_pause_key": "Play / Pause key",
+  "mods.music_play_pause_key_desc": "I-play o i-pause ang aktibong media player.",
+  "mods.music_next_key": "Next track key",
+  "mods.music_next_key_desc": "Lumaktaw sa susunod na kanta.",
+  "mods.music_prev_key": "Previous track key",
+  "mods.music_prev_key_desc": "Bumalik sa nakaraang kanta."
 }

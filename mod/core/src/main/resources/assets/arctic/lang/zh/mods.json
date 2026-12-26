@@ -1085,5 +1085,12 @@
   "mods.hide_toasts_narrator": "复述功能切换",
   "mods.hide_toasts_narrator_desc": "隐藏复述功能开关弹窗。",
   "mods.hide_toasts_system": "其他系统警告",
-  "mods.hide_toasts_system_desc": "隐藏其他 Mojang 系统通知。"
+  "mods.hide_toasts_system_desc": "隐藏其他 Mojang 系统通知。",
+  "mods.music_controls": "播放控制",
+  "mods.music_play_pause_key": "播放 / 暂停键",
+  "mods.music_play_pause_key_desc": "切换当前媒体播放器的播放状态。",
+  "mods.music_next_key": "下一首键",
+  "mods.music_next_key_desc": "跳到下一首歌曲。",
+  "mods.music_prev_key": "上一首键",
+  "mods.music_prev_key_desc": "返回上一首歌曲。"
 }

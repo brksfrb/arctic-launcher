@@ -244,6 +244,10 @@ public final class ClientConfig {
 	public boolean musicArtist = true;
 	public boolean musicProgress = true;
 	public boolean musicSpotifyOnly;
+	/** Keybinds for controlling the active media player from inside Minecraft. */
+	public String musicPlayPauseKey = "key.keyboard.unknown";
+	public String musicNextKey = "key.keyboard.unknown";
+	public String musicPrevKey = "key.keyboard.unknown";
 	/** 1.8.9 - 1.12.2: vertex buffers were switched on once (they're off in Minecraft's defaults). */
 	public boolean legacyVboOn;
 	/** 1.8.9 - 1.12.2: the brightness slider value from before Fullbright raised it (negative: not recorded). */
@@ -742,6 +746,15 @@ public final class ClientConfig {
 		lightStyle = Math.max(0, Math.min(2, lightStyle));
 		if (stopwatchKey == null) {
 			stopwatchKey = "key.keyboard.unknown";
+		}
+		if (musicPlayPauseKey == null) {
+			musicPlayPauseKey = "key.keyboard.unknown";
+		}
+		if (musicNextKey == null) {
+			musicNextKey = "key.keyboard.unknown";
+		}
+		if (musicPrevKey == null) {
+			musicPrevKey = "key.keyboard.unknown";
 		}
 		if (autoGgMessage == null) {
 			autoGgMessage = "gg";

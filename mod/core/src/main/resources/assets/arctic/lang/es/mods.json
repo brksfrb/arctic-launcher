@@ -1085,5 +1085,12 @@
   "mods.hide_toasts_narrator": "Aviso del narrador",
   "mods.hide_toasts_narrator_desc": "Oculta el aviso de activar/desactivar el narrador.",
   "mods.hide_toasts_system": "Otros avisos del sistema",
-  "mods.hide_toasts_system_desc": "Oculta otros avisos del sistema de Mojang."
+  "mods.hide_toasts_system_desc": "Oculta otros avisos del sistema de Mojang.",
+  "mods.music_controls": "Controles de reproducción",
+  "mods.music_play_pause_key": "Tecla Reproducir / Pausar",
+  "mods.music_play_pause_key_desc": "Alterna la reproducción en tu reproductor activo.",
+  "mods.music_next_key": "Tecla Siguiente canción",
+  "mods.music_next_key_desc": "Salta a la siguiente canción.",
+  "mods.music_prev_key": "Tecla Canción anterior",
+  "mods.music_prev_key_desc": "Vuelve a la canción anterior."
 }

@@ -170,6 +170,67 @@ public final class NowPlaying {
 		}
 	}
 
+	public static volatile boolean chatHoverActive;
+	public static volatile double chatMouseX = -1;
+	public static volatile double chatMouseY = -1;
+	private static boolean prevPlayPauseDown;
+	private static boolean prevNextDown;
+	private static boolean prevPrevDown;
+
+	public static void setChatMouse(boolean chatOpen, double x, double y) {
+		chatHoverActive = chatOpen;
+		chatMouseX = x;
+		chatMouseY = y;
+	}
+
+	public static void tick(Platform p, ClientConfig c, boolean screenOpen) {
+		if (p == null || c == null) {
+			return;
+		}
+		boolean pp = !screenOpen && p.isKeyDown(c.musicPlayPauseKey);
+		boolean nx = !screenOpen && p.isKeyDown(c.musicNextKey);
+		boolean pr = !screenOpen && p.isKeyDown(c.musicPrevKey);
+		if (pp && !prevPlayPauseDown) {
+			control("play_pause", c); // i18n-ignore
+		}
+		if (nx && !prevNextDown) {
+			control("next", c); // i18n-ignore
+		}
+		if (pr && !prevPrevDown) {
+			control("prev", c); // i18n-ignore
+		}
+		prevPlayPauseDown = pp;
+		prevNextDown = nx;
+		prevPrevDown = pr;
+	}
+
+	public static void control(String action, ClientConfig c) {
+		final String url = bridgeUrl;
+		final String secret = bridgeSecret;
+		if (url == null || action == null || action.isEmpty()) {
+			return;
+		}
+		final boolean spotifyOnly = c != null && c.musicSpotifyOnly;
+		if ("play_pause".equals(action)) { // i18n-ignore
+			State cur = state;
+			if (cur != null && cur.active) {
+				long live = cur.livePositionMs();
+				state = new State(true, !cur.playing, cur.title, cur.artist, live, live, cur.durationMs, cur.artHash, System.currentTimeMillis());
+			}
+		}
+		Thread t = new Thread(() -> {
+			try {
+				String body = "{\"action\":\"" + action + "\",\"spotify_only\":" + spotifyOnly + "}"; // i18n-ignore
+				Http.send("POST", url + "/v1/media/control", secret, body); // i18n-ignore
+				Thread.sleep(160L);
+				lastPollMs = 0L;
+			} catch (Exception ignored) {
+			}
+		}, "Arctic NowPlaying Control"); // i18n-ignore
+		t.setDaemon(true);
+		t.start();
+	}
+
 	public static String formatTime(long ms) {
 		long totalSec = Math.max(0, ms / 1000L);
 		long min = totalSec / 60L;

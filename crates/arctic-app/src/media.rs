@@ -41,6 +41,22 @@ pub fn query(spotify_only: bool) -> Value {
     }
 }
 
+pub fn control(action: &str, spotify_only: bool) -> bool {
+    #[cfg(windows)]
+    {
+        control_windows(action, spotify_only)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        control_linux(action, spotify_only)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = (action, spotify_only);
+        false
+    }
+}
+
 #[cfg(windows)]
 fn query_windows(spotify_only: bool) -> Value {
     use sha2::{Digest, Sha256};
@@ -315,4 +331,99 @@ fn b64_encode(input: &[u8]) -> String {
         });
     }
     out
+}
+
+#[cfg(windows)]
+fn control_windows(action: &str, spotify_only: bool) -> bool {
+    use windows::Media::Control::{
+        GlobalSystemMediaTransportControlsSession,
+        GlobalSystemMediaTransportControlsSessionManager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+    };
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+
+    let Ok(manager) =
+        GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.join())
+    else {
+        return false;
+    };
+
+    let pick_session = || -> Option<GlobalSystemMediaTransportControlsSession> {
+        let mut fallback: Option<GlobalSystemMediaTransportControlsSession> = None;
+        if let Ok(sessions) = manager.GetSessions() {
+            let count = sessions.Size().unwrap_or(0);
+            for i in 0..count {
+                let Ok(s) = sessions.GetAt(i) else { continue };
+                let app_id = s
+                    .SourceAppUserModelId()
+                    .map(|h| h.to_string().to_lowercase())
+                    .unwrap_or_default();
+                let is_spotify = app_id.contains("spotify");
+                if spotify_only && !is_spotify {
+                    continue;
+                }
+                let playing = s
+                    .GetPlaybackInfo()
+                    .and_then(|p| p.PlaybackStatus())
+                    .map(|st| {
+                        st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing
+                    })
+                    .unwrap_or(false);
+                if playing && is_spotify {
+                    return Some(s);
+                }
+                if playing && fallback.is_none() {
+                    fallback = Some(s);
+                } else if fallback.is_none() && spotify_only {
+                    fallback = Some(s);
+                }
+            }
+        }
+        if fallback.is_some() {
+            return fallback;
+        }
+        if spotify_only {
+            return None;
+        }
+        manager.GetCurrentSession().ok()
+    };
+
+    let Some(session) = pick_session() else {
+        return false;
+    };
+
+    match action {
+        "play_pause" => session
+            .TryTogglePlayPauseAsync()
+            .and_then(|op| op.join())
+            .unwrap_or(false),
+        "next" => session
+            .TrySkipNextAsync()
+            .and_then(|op| op.join())
+            .unwrap_or(false),
+        "prev" => session
+            .TrySkipPreviousAsync()
+            .and_then(|op| op.join())
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn control_linux(action: &str, spotify_only: bool) -> bool {
+    use std::process::Command;
+    let arg = match action {
+        "play_pause" => "play-pause",
+        "next" => "next",
+        "prev" => "previous",
+        _ => return false,
+    };
+    let mut cmd = Command::new("playerctl");
+    if spotify_only {
+        cmd.arg("--player=spotify");
+    }
+    cmd.arg(arg);
+    cmd.status().map(|s| s.success()).unwrap_or(false)
 }

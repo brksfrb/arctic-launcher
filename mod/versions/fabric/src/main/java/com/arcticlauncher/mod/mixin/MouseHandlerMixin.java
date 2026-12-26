@@ -27,7 +27,7 @@ abstract class MouseHandlerMixin {
 	@Inject(method = "onButton", at = @At("HEAD"), cancellable = true)
 	private void arctic$click(long window, MouseButtonInfo info, int action, CallbackInfo ci) {
 		if (pickerClicked(info.button(), action)) return;
-		if (translateClicked(info.button(), action) || copyClicked(info.button(), action) || noticeClicked(action)) {
+		if (translateClicked(info.button(), action) || copyClicked(info.button(), action) || nowPlayingClicked(info.button(), action) || noticeClicked(action)) {
 			ci.cancel();
 			return;
 		}
@@ -37,7 +37,7 @@ abstract class MouseHandlerMixin {
 	@Inject(method = "onPress", at = @At("HEAD"), cancellable = true)
 	private void arctic$click(long window, int button, int action, int modifiers, CallbackInfo ci) {
 		if (pickerClicked(button, action)) return;
-		if (translateClicked(button, action) || copyClicked(button, action) || noticeClicked(action)) {
+		if (translateClicked(button, action) || copyClicked(button, action) || nowPlayingClicked(button, action) || noticeClicked(action)) {
 			ci.cancel();
 			return;
 		}
@@ -105,6 +105,15 @@ abstract class MouseHandlerMixin {
 		double[] at = Compat.guiMouse();
 		return com.arcticlauncher.mod.ChatCopyInput.click(button, at[0], at[1],
 				Compat.keyDown("key.keyboard.left.shift") || Compat.keyDown("key.keyboard.right.shift"));
+	}
+
+	private static boolean nowPlayingClicked(int button, int action) {
+		if (button != KeyCodes.MOUSE_LEFT || action != KeyCodes.PRESS
+				|| !(Compat.screen() instanceof net.minecraft.client.gui.screens.ChatScreen)) {
+			return false;
+		}
+		double[] at = Compat.guiMouse();
+		return com.arcticlauncher.client.hud.NowPlayingWidget.click(at[0], at[1]);
 	}
 
 	private static boolean noticeClicked(int action) {

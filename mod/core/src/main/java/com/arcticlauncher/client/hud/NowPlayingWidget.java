@@ -20,6 +20,77 @@ public final class NowPlayingWidget extends HudWidget {
 	private static final int PAD = 6;
 	private static final int ART_CARD = 28;
 	private static final int ART_BAR = 12;
+	private static final int BTN_W = 22;
+	private static final int BTN_H = 16;
+	private static final int BTN_GAP = 6;
+	private static volatile int screenX;
+	private static volatile int screenY;
+	private static volatile int screenW;
+	private static volatile int screenH;
+	private static volatile float screenScale = 1f;
+	private static volatile int lastLocalW = CARD_W;
+	private static volatile int lastLocalH = 44;
+	private static volatile long lastDrawnMs;
+
+	public static void setScreenBounds(int x, int y, int w, int h, float scale) {
+		screenX = x;
+		screenY = y;
+		screenW = w;
+		screenH = h;
+		screenScale = scale > 0.05f ? scale : 1f;
+		lastDrawnMs = System.currentTimeMillis();
+	}
+
+	private static int buttonStartX(int localW) {
+		int totalW = BTN_W * 3 + BTN_GAP * 2;
+		return (localW - totalW) / 2;
+	}
+
+	private static int buttonStartY(int localH, boolean showProgress) {
+		int usableH = showProgress ? (localH - 8) : localH;
+		return Math.max(2, (usableH - BTN_H) / 2);
+	}
+
+	private static boolean isHoveredInChat() {
+		if (!NowPlaying.chatHoverActive || System.currentTimeMillis() - lastDrawnMs > 500L) {
+			return false;
+		}
+		double mx = NowPlaying.chatMouseX;
+		double my = NowPlaying.chatMouseY;
+		return mx >= screenX && mx <= screenX + screenW && my >= screenY && my <= screenY + screenH;
+	}
+
+	/** Handles left-clicks on the prev / play-pause / next buttons when ChatScreen is open. */
+	public static boolean click(double mx, double my) {
+		if (!NowPlaying.chatHoverActive || System.currentTimeMillis() - lastDrawnMs > 500L) {
+			return false;
+		}
+		ClientConfig c = config();
+		if (!NowPlaying.current(c).active) {
+			return false;
+		}
+		if (mx < screenX || mx > screenX + screenW || my < screenY || my > screenY + screenH) {
+			return false;
+		}
+		float sc = screenScale;
+		double lx = (mx - screenX) / sc;
+		double ly = (my - screenY) / sc;
+		boolean showProgress = c == null || c.musicProgress;
+		int bx = buttonStartX(lastLocalW);
+		int by = buttonStartY(lastLocalH, showProgress);
+		if (ly < by || ly > by + BTN_H) {
+			return false;
+		}
+		String[] actions = {"prev", "play_pause", "next"}; // i18n-ignore
+		for (int i = 0; i < 3; i++) {
+			int x0 = bx + i * (BTN_W + BTN_GAP);
+			if (lx >= x0 && lx <= x0 + BTN_W) {
+				NowPlaying.control(actions[i], c);
+				return true;
+			}
+		}
+		return false;
+	}
 
 	private static final NowPlaying.State SAMPLE = new NowPlaying.State(
 			true, false, "Midnight City", "M83", 150_000L, 243_000L, "", 0L); // i18n-ignore
@@ -126,6 +197,11 @@ public final class NowPlayingWidget extends HudWidget {
 					Draw.round(g, PAD, by, PAD + fill, by + 4, 2, accent);
 				}
 			}
+			if (!preview) {
+				lastLocalW = w;
+				lastLocalH = h;
+				drawHoverControls(g, w, h, showProgress, st.playing, accent, text);
+			}
 			return;
 		}
 
@@ -149,6 +225,60 @@ public final class NowPlayingWidget extends HudWidget {
 			if (fill > 0) {
 				Draw.round(g, PAD, by, PAD + fill, by + 3, 1, accent);
 			}
+		}
+		if (!preview) {
+			lastLocalW = w;
+			lastLocalH = h;
+			drawHoverControls(g, w, h, showProgress, st.playing, accent, text);
+		}
+	}
+
+	private static void drawHoverControls(Gfx g, int w, int h, boolean showProgress, boolean playing, int accent, int text) {
+		if (!isHoveredInChat()) {
+			return;
+		}
+		int overlayH = showProgress ? Math.max(BTN_H + 4, h - 9) : h;
+		Draw.round(g, 1, 1, w - 1, overlayH, 4, 0xCC0A111A);
+		double lx = (NowPlaying.chatMouseX - screenX) / screenScale;
+		double ly = (NowPlaying.chatMouseY - screenY) / screenScale;
+		int bx = buttonStartX(w);
+		int by = buttonStartY(h, showProgress);
+		for (int i = 0; i < 3; i++) {
+			int x0 = bx + i * (BTN_W + BTN_GAP);
+			boolean hov = lx >= x0 && lx <= x0 + BTN_W && ly >= by && ly <= by + BTN_H;
+			int bgCol = hov ? 0x557DD3FC : 0x28FFFFFF;
+			int fgCol = hov ? accent : text;
+			Draw.round(g, x0, by, x0 + BTN_W, by + BTN_H, 4, bgCol);
+			int cx = x0 + BTN_W / 2;
+			int cy = by + BTN_H / 2;
+			if (i == 0) {
+				g.fill(cx - 4, cy - 4, cx - 2, cy + 4, fgCol);
+				drawLeftTri(g, cx - 1, cy, 4, fgCol);
+			} else if (i == 1) {
+				if (playing) {
+					g.fill(cx - 3, cy - 4, cx - 1, cy + 4, fgCol);
+					g.fill(cx + 1, cy - 4, cx + 3, cy + 4, fgCol);
+				} else {
+					drawRightTri(g, cx - 2, cy, 4, fgCol);
+				}
+			} else {
+				drawRightTri(g, cx - 4, cy, 4, fgCol);
+				g.fill(cx + 2, cy - 4, cx + 4, cy + 4, fgCol);
+			}
+		}
+	}
+
+	private static void drawRightTri(Gfx g, int x, int cy, int halfH, int color) {
+		for (int dx = 0; dx < halfH + 1; dx++) {
+			int h = halfH - dx;
+			g.fill(x + dx, cy - h, x + dx + 1, cy + h + 1, color);
+		}
+	}
+
+	private static void drawLeftTri(Gfx g, int x, int cy, int halfH, int color) {
+		for (int dx = 0; dx < halfH + 1; dx++) {
+			int h = dx;
+			g.fill(x + dx, cy - h, x + dx + 1, cy + h + 1, color);
 		}
 	}
 

@@ -29,7 +29,7 @@ public final class CapsLock {
 		if (KEY.equals(config.zoomKey) || KEY.equals(config.freelookKey) || KEY.equals(config.snaplookKey)
 				|| KEY.equals(config.snaplookBackKey)
 				|| KEY.equals(config.fullbrightKey) || KEY.equals(config.emoteKey) || KEY.equals(config.streamerKey)
-				|| KEY.equals(config.waypointKey) || KEY.equals(config.stopwatchKey) || KEY.equals(config.voiceKey)
+				|| KEY.equals(config.waypointKey) || KEY.equals(config.stopwatchKey) || KEY.equals(config.musicPlayPauseKey) || KEY.equals(config.musicNextKey) || KEY.equals(config.musicPrevKey) || KEY.equals(config.voiceKey)
 				|| KEY.equals(config.inventorySortKey) || KEY.equals(config.slotLockKey) || KEY.equals(config.shulkerPeekKey)
 				|| KEY.equals(config.shulkerPeekFullKey) || KEY.equals(config.lightKey) || KEY.equals(config.replayKey) || KEY.equals(config.hiresScreenshotKey)
 				|| KEY.equals(config.replayRecordKey) || config.toggleKeys.containsValue(KEY)) {

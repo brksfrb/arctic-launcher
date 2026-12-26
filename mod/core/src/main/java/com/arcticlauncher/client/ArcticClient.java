@@ -561,6 +561,7 @@ public final class ArcticClient {
 			AUTO_REPLIES.tick(platform);
 			com.arcticlauncher.client.servers.QuickJoin.tick(platform);
 			STOPWATCH.tick(!screenOpen && platform.isKeyDown(config.stopwatchKey));
+			com.arcticlauncher.client.feature.NowPlaying.tick(platform, config, screenOpen);
 			LIGHT_OVERLAY.tick(platform, config, screenOpen);
 			com.arcticlauncher.client.feature.HiresScreenshot.tick(platform, config, screenOpen);
 		}

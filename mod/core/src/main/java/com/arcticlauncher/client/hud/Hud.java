@@ -445,6 +445,9 @@ public final class Hud {
 			g.translate(rect[0], rect[1]);
 			g.scale(slot.scale);
 			w.use(slot);
+			if (!preview && w instanceof NowPlayingWidget) {
+				NowPlayingWidget.setScreenBounds(rect[0], rect[1], rect[2], rect[3], slot.scale);
+			}
 			w.render(g, s, preview);
 			g.pop();
 		} finally {

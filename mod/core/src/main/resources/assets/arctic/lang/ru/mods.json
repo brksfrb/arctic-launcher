@@ -1085,5 +1085,12 @@
   "mods.hide_toasts_narrator": "Уведомление диктора",
   "mods.hide_toasts_narrator_desc": "Скрывает уведомление включения/выключения диктора.",
   "mods.hide_toasts_system": "Прочие системные предупреждения",
-  "mods.hide_toasts_system_desc": "Скрывает прочие системные уведомления Mojang."
+  "mods.hide_toasts_system_desc": "Скрывает прочие системные уведомления Mojang.",
+  "mods.music_controls": "Управление воспроизведением",
+  "mods.music_play_pause_key": "Клавиша Пауза / Старт",
+  "mods.music_play_pause_key_desc": "Приостановить или возобновить воспроизведение.",
+  "mods.music_next_key": "Клавиша Следующий трек",
+  "mods.music_next_key_desc": "Перейти к следующей песне.",
+  "mods.music_prev_key": "Клавиша Предыдущий трек",
+  "mods.music_prev_key_desc": "Вернуться к предыдущей песне."
 }

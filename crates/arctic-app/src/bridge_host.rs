@@ -533,6 +533,10 @@ impl bridge::Accounts for AppAccounts {
         crate::media::art_base64()
     }
 
+    fn media_control(&self, action: &str, spotify_only: bool) -> bool {
+        crate::media::control(action, spotify_only)
+    }
+
     fn panorama(&self, request: &[u8]) -> arctic_core::Result<()> {
         #[derive(serde::Deserialize)]
         struct Body {

@@ -27,11 +27,9 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/pack-fresh.yml
 
-  # Windows and Linux, both on Blink (Windows through the preinstalled cargo-xwin). Blink brings its
-  # own Rust toolchain and the default CARGO_TARGET_DIR (/cache/target, persistent NVMe): we don't
-  # install, update or pick a toolchain and don't set a target dir. Tags and runs by hand only: it
-  # never takes branch, schedule or pull request jobs.
-  build:
+  # Windows and Linux run in parallel on Blink so sign-windows starts as soon as Windows finishes
+  # without waiting for the Linux build + AppImage + 95 MB upload.
+  build-windows:
     permissions:
       contents: read
       id-token: write
@@ -46,16 +44,12 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Check runner tools
-        # cargo-xwin supplies its clang-cl alias and can source LLVM tools from Rust's toolchain.
         run: bash .github/scripts/preflight.sh ar as bash cargo cargo-xwin cc chmod clang cmake cp curl cut dirname env file git grep install ld llvm-rc make mkdir mktemp ninja pkg-config python3 ranlib readlink realpath rm rustc sh sha256sum tar tee
 
       - name: Toolchain and build folder
         run: |
-          # Blink: use its preinstalled toolchain and default CARGO_TARGET_DIR (/cache/target).
-          # No rustup update, no +rustc-turbo (pre-release tags build with the same toolchain now).
           echo "TOOLCHAIN=" >> "$GITHUB_ENV"
           rustc --version
-          # Where the outputs land (the repo's .cargo/config.toml sets no target-dir).
           target=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
           echo "BUILD_TARGET_DIR=$target" >> "$GITHUB_ENV"
           echo "target dir: $target"
@@ -66,40 +60,20 @@ jobs:
           version=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != v$version"; exit 1; }
 
-      # No tests here: the runner's sandbox has no localhost (some tests talk to themselves over it),
-      # and CI (ci.yml) runs them on every push to main, which a release tag points at.
-
-      - name: Build (Linux)
-        env:
-          # Arctic's own Azure client ID (see docs/microsoft-auth.md). Minecraft
-          # sign-in works once Mojang has approved it; no rebuild needed then.
-          ARCTIC_MSA_CLIENT_ID: ${{ secrets.ARCTIC_MSA_CLIENT_ID }}
-        run: cargo $TOOLCHAIN build --release --locked -p arctic-app -p arctic-cli
-
       - name: Build (Windows)
         env:
           ARCTIC_MSA_CLIENT_ID: ${{ secrets.ARCTIC_MSA_CLIENT_ID }}
         run: |
-          # Use the target rustflags in .cargo/config.toml even on a shared runner.
           unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
           cargo $TOOLCHAIN xwin build --release --locked --target x86_64-pc-windows-msvc -p arctic-app -p arctic-cli 2>&1 | tee xwin.log
-          # build.rs only warns when the icon can't go in; a release must have it.
           if grep -q "could not embed exe icon" xwin.log; then echo "the Windows exe has no icon"; exit 1; fi
 
-      - name: Stage assets
+      - name: Stage Windows assets
         run: |
-          mkdir -p dist/windows dist/linux
+          mkdir -p dist/windows
           cp "$BUILD_TARGET_DIR/x86_64-pc-windows-msvc/release/arctic-launcher.exe" dist/windows/arctic-launcher-windows-x64.exe
           cp "$BUILD_TARGET_DIR/x86_64-pc-windows-msvc/release/arctic.exe" dist/windows/arctic-windows-x64.exe
-          cp "$BUILD_TARGET_DIR/release/arctic-launcher" dist/linux/arctic-launcher-linux-x64
-          cp "$BUILD_TARGET_DIR/release/arctic" dist/linux/arctic-linux-x64
-          # The AppImage is an extra download; the plain binaries above stay the update source for
-          # existing installs. Built from the same launcher binary (tools pinned by SHA-256).
-          # Scratch goes in the workspace (disk), never the runner's RAM-backed /tmp.
-          WORK_BASE="$GITHUB_WORKSPACE/.appimage-work" packaging/appimage/build.sh dist/linux/arctic-launcher-linux-x64 dist/linux/arctic-launcher-linux-x64.AppImage
-          # License notices for bundled third-party code, uploaded next to the binaries.
           cp THIRD_PARTY_NOTICES dist/windows/THIRD_PARTY_NOTICES
-          cp THIRD_PARTY_NOTICES dist/linux/THIRD_PARTY_NOTICES
 
       - name: Check Windows binaries can be recovered after signing
         if: startsWith(github.ref, 'refs/tags/')
@@ -113,28 +87,77 @@ jobs:
               data = path.read_bytes()
               pe, = struct.unpack_from("<I", data, 0x3c)
               checksum, = struct.unpack_from("<I", data, pe + 0x58)
-              # SignTool aligns the certificate table to 8 bytes and writes the PE checksum.
-              # Verification must restore exactly the bytes attested below.
               if len(data) % 8 or checksum:
                   sys.exit(f"{path}: expected 8-byte alignment and a zero PE checksum")
           PYTHON
 
-      - name: Attest Windows and Linux binaries
+      - name: Attest Windows binaries
         if: startsWith(github.ref, 'refs/tags/')
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: |
-            dist/windows/*.exe
-            dist/linux/*
+          subject-path: dist/windows/*.exe
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: dist/windows/*
+          compression-level: 1
+
+  build-linux:
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    needs: [pack]
+    runs-on: blink
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check runner tools
+        run: bash .github/scripts/preflight.sh ar as bash cargo cc chmod clang cmake cp curl cut dirname env file git grep install ld make mkdir mktemp ninja pkg-config python3 ranlib readlink realpath rm rustc sh sha256sum tar tee
+
+      - name: Toolchain and build folder
+        run: |
+          echo "TOOLCHAIN=" >> "$GITHUB_ENV"
+          rustc --version
+          target=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
+          echo "BUILD_TARGET_DIR=$target" >> "$GITHUB_ENV"
+          echo "target dir: $target"
+
+      - name: Check tag matches Cargo version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != v$version"; exit 1; }
+
+      - name: Build (Linux)
+        env:
+          ARCTIC_MSA_CLIENT_ID: ${{ secrets.ARCTIC_MSA_CLIENT_ID }}
+        run: cargo $TOOLCHAIN build --release --locked -p arctic-app -p arctic-cli
+
+      - name: Stage Linux assets
+        run: |
+          mkdir -p dist/linux
+          cp "$BUILD_TARGET_DIR/release/arctic-launcher" dist/linux/arctic-launcher-linux-x64
+          cp "$BUILD_TARGET_DIR/release/arctic" dist/linux/arctic-linux-x64
+          WORK_BASE="$GITHUB_WORKSPACE/.appimage-work" packaging/appimage/build.sh dist/linux/arctic-launcher-linux-x64 dist/linux/arctic-launcher-linux-x64.AppImage
+          cp THIRD_PARTY_NOTICES dist/linux/THIRD_PARTY_NOTICES
+
+      - name: Attest Linux binaries
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/linux/*
+
       - uses: actions/upload-artifact@v4
         with:
           name: linux
           path: dist/linux/*
+          compression-level: 1
 
   # One app for Apple Silicon and Intel Macs.
   macos:
@@ -228,7 +251,7 @@ jobs:
   # (publisher Flash Hosting LLC), so no release needs a manual signing step. OIDC only: no stored secret.
   sign-windows:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [build]
+    needs: [build-windows]
     runs-on: blink-windows
     environment: release
     permissions:
@@ -314,6 +337,7 @@ jobs:
           name: windows-signed
           path: signed/*
           if-no-files-found: error
+          compression-level: 1
 
   # Windows and Linux go out as soon as they're built; the Mac app is added when it's ready
   # (mac-assets). Until then the Mac launcher sees no download for itself and doesn't offer the update.
@@ -322,9 +346,9 @@ jobs:
   # so nothing unsigned goes out. Runs on ubuntu-latest because the Blink runner has no gh CLI.
   publish:
     if: >-
-      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.build.result == 'success'
-      && needs.sign-windows.result == 'success' }}
-    needs: [build, sign-windows]
+      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.build-linux.result == 'success'
+      && needs.build-windows.result == 'success' && needs.sign-windows.result == 'success' }}
+    needs: [build-linux, build-windows, sign-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -1085,5 +1085,12 @@
   "mods.hide_toasts_narrator": "Vertellermelding",
   "mods.hide_toasts_narrator_desc": "Verbergt de verteller aan/uit-melding.",
   "mods.hide_toasts_system": "Andere systeemmeldingen",
-  "mods.hide_toasts_system_desc": "Verbergt andere Mojang-systeemmeldingen."
+  "mods.hide_toasts_system_desc": "Verbergt andere Mojang-systeemmeldingen.",
+  "mods.music_controls": "Afspeelbediening",
+  "mods.music_play_pause_key": "Afspelen / Pauzeren-toets",
+  "mods.music_play_pause_key_desc": "Start of pauzeert de actieve mediaspeler.",
+  "mods.music_next_key": "Volgende nummer-toets",
+  "mods.music_next_key_desc": "Slaat over naar het volgende nummer.",
+  "mods.music_prev_key": "Vorige nummer-toets",
+  "mods.music_prev_key_desc": "Gaat terug naar het vorige nummer."
 }

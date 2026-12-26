@@ -30,22 +30,37 @@ abstract class HudMixin {
 	//#else
 	private void arctic$hud(GuiGraphicsExtractor g, DeltaTracker delta, CallbackInfo ci) {
 	//#endif
+		arctic$updateChatMouse();
 		ArcticClient.renderHud(new GfxImpl(g));
 	}
 	//#elif MC >= 1.20
 	// Before 1.21 the HUD is drawn with a plain partial-tick float.
 	private void arctic$hud(GuiGraphicsExtractor g, float delta, CallbackInfo ci) {
+		arctic$updateChatMouse();
 		ArcticClient.renderHud(new GfxImpl(g));
 	}
 	//#elif MC >= 1.16
 	// Before 1.20: a PoseStack instead of GuiGraphics.
 	private void arctic$hud(com.mojang.blaze3d.vertex.PoseStack pose, float delta, CallbackInfo ci) {
+		arctic$updateChatMouse();
 		ArcticClient.renderHud(GfxImpl.of(pose));
 	}
 	//#else
 	// Before 1.16: not even a PoseStack (the global matrix).
 	private void arctic$hud(float delta, CallbackInfo ci) {
+		arctic$updateChatMouse();
 		ArcticClient.renderHud(GfxImpl.of(new com.mojang.blaze3d.vertex.PoseStack()));
 	}
 	//#endif
+
+	@org.spongepowered.asm.mixin.Unique
+	private static void arctic$updateChatMouse() {
+		boolean chat = com.arcticlauncher.mod.Compat.screen() instanceof net.minecraft.client.gui.screens.ChatScreen;
+		if (chat) {
+			double[] at = com.arcticlauncher.mod.Compat.guiMouse();
+			com.arcticlauncher.client.feature.NowPlaying.setChatMouse(true, at[0], at[1]);
+		} else {
+			com.arcticlauncher.client.feature.NowPlaying.setChatMouse(false, -1, -1);
+		}
+	}
 }

@@ -1085,5 +1085,12 @@
   "mods.hide_toasts_narrator": "Powiadomienie narratora",
   "mods.hide_toasts_narrator_desc": "Ukrywa powiadomienie przełączania narratora.",
   "mods.hide_toasts_system": "Inne ostrzeżenia systemowe",
-  "mods.hide_toasts_system_desc": "Ukrywa inne powiadomienia systemowe Mojang."
+  "mods.hide_toasts_system_desc": "Ukrywa inne powiadomienia systemowe Mojang.",
+  "mods.music_controls": "Sterowanie odtwarzaniem",
+  "mods.music_play_pause_key": "Klawisz Odtwórz / Pauza",
+  "mods.music_play_pause_key_desc": "Wznawia lub wstrzymuje odtwarzanie.",
+  "mods.music_next_key": "Klawisz Następny utwór",
+  "mods.music_next_key_desc": "Przechodzi do następnego utworu.",
+  "mods.music_prev_key": "Klawisz Poprzedni utwór",
+  "mods.music_prev_key_desc": "Wraca do poprzedniego utworu."
 }

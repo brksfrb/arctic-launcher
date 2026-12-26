@@ -1085,5 +1085,12 @@
   "mods.hide_toasts_narrator": "Erzähler-Hinweis",
   "mods.hide_toasts_narrator_desc": "Blendet das Erzähler-Ein/Aus-Pop-up aus.",
   "mods.hide_toasts_system": "Weitere Systemwarnungen",
-  "mods.hide_toasts_system_desc": "Blendet andere Mojang-Systemhinweise aus."
+  "mods.hide_toasts_system_desc": "Blendet andere Mojang-Systemhinweise aus.",
+  "mods.music_controls": "Wiedergabesteuerung",
+  "mods.music_play_pause_key": "Wiedergabe / Pause-Taste",
+  "mods.music_play_pause_key_desc": "Wiedergabe im aktiven Media-Player umschalten.",
+  "mods.music_next_key": "Nächster Titel-Taste",
+  "mods.music_next_key_desc": "Zum nächsten Song springen.",
+  "mods.music_prev_key": "Vorheriger Titel-Taste",
+  "mods.music_prev_key_desc": "Zum vorherigen Song zurückkehren."
 }

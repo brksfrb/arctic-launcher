@@ -1085,5 +1085,12 @@
   "mods.hide_toasts_narrator": "내레이터 전환",
   "mods.hide_toasts_narrator_desc": "내레이터 켜기/끄기 팝업을 숨깁니다.",
   "mods.hide_toasts_system": "기타 시스템 경고",
-  "mods.hide_toasts_system_desc": "기타 Mojang 시스템 알림을 숨깁니다."
+  "mods.hide_toasts_system_desc": "기타 Mojang 시스템 알림을 숨깁니다.",
+  "mods.music_controls": "재생 컨트롤",
+  "mods.music_play_pause_key": "재생 / 일시정지 키",
+  "mods.music_play_pause_key_desc": "활성 미디어 플레이어의 재생을 전환합니다.",
+  "mods.music_next_key": "다음 곡 키",
+  "mods.music_next_key_desc": "다음 곡으로 건너뜁니다.",
+  "mods.music_prev_key": "이전 곡 키",
+  "mods.music_prev_key_desc": "이전 곡으로 돌아갑니다."
 }

@@ -1085,5 +1085,12 @@
   "mods.hide_toasts_narrator": "Anlatıcı bildirimi",
   "mods.hide_toasts_narrator_desc": "Anlatıcı aç/kapat bildirimini gizler.",
   "mods.hide_toasts_system": "Diğer sistem uyarıları",
-  "mods.hide_toasts_system_desc": "Diğer Mojang sistem bildirimlerini gizler (yedekleme, paket/chunk uyarıları vb.)."
+  "mods.hide_toasts_system_desc": "Diğer Mojang sistem bildirimlerini gizler (yedekleme, paket/chunk uyarıları vb.).",
+  "mods.music_controls": "Oynatma kontrolleri",
+  "mods.music_play_pause_key": "Oynat / Duraklat tuşu",
+  "mods.music_play_pause_key_desc": "Aktif medya oynatıcıda oynatmayı açar/duraklatır.",
+  "mods.music_next_key": "Sonraki şarkı tuşu",
+  "mods.music_next_key_desc": "Sonraki şarkıya geçer.",
+  "mods.music_prev_key": "Önceki şarkı tuşu",
+  "mods.music_prev_key_desc": "Önceki şarkıya döner."
 }

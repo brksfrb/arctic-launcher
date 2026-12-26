@@ -175,6 +175,9 @@ pub trait Accounts: Send + Sync + 'static {
     fn media_art(&self) -> Option<String> {
         None
     }
+    fn media_control(&self, _action: &str, _spotify_only: bool) -> bool {
+        false
+    }
     fn panorama(&self, _request: &[u8]) -> Result<()> {
         Err(crate::Error::Other(
             "panorama videos are made in Arctic Launcher".into(),
@@ -470,8 +473,26 @@ fn respond(request: &Request, accounts: &dyn Accounts) -> (&'static str, String)
         ("GET", "/v1/media?spotify=1") => ("200 OK", accounts.media(true).to_string()),
         ("GET", "/v1/media/art") => match accounts.media_art() {
             Some(png) => ("200 OK", serde_json::json!({ "png": png }).to_string()),
-            None => ("404 Not Found", serde_json::json!({ "error": "no art" }).to_string()),
+            None => (
+                "404 Not Found",
+                serde_json::json!({ "error": "no art" }).to_string(),
+            ),
         },
+        ("POST", "/v1/media/control") => {
+            #[derive(serde::Deserialize)]
+            struct MediaControlReq {
+                action: String,
+                #[serde(default)]
+                spotify_only: bool,
+            }
+            match serde_json::from_slice::<MediaControlReq>(&request.body) {
+                Ok(req) => {
+                    let ok = accounts.media_control(&req.action, req.spotify_only);
+                    ("200 OK", serde_json::json!({ "ok": ok }).to_string())
+                }
+                Err(e) => error("400 Bad Request", &e.to_string()),
+            }
+        }
         ("POST", "/v1/panorama") => match accounts.panorama(&request.body) {
             Ok(()) => ("200 OK", "{}".to_owned()),
             Err(e) => error("400 Bad Request", &e.to_string()),

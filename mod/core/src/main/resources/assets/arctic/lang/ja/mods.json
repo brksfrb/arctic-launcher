@@ -1085,5 +1085,12 @@
   "mods.hide_toasts_narrator": "ナレーター切替",
   "mods.hide_toasts_narrator_desc": "ナレーターのオン/オフ通知を非表示にします。",
   "mods.hide_toasts_system": "その他のシステム警告",
-  "mods.hide_toasts_system_desc": "その他のMojangシステム通知を非表示にします。"
+  "mods.hide_toasts_system_desc": "その他のMojangシステム通知を非表示にします。",
+  "mods.music_controls": "再生コントロール",
+  "mods.music_play_pause_key": "再生 / 一時停止キー",
+  "mods.music_play_pause_key_desc": "メディアプレーヤーの再生を切り替えます。",
+  "mods.music_next_key": "次の曲キー",
+  "mods.music_next_key_desc": "次の曲にスキップします。",
+  "mods.music_prev_key": "前の曲キー",
+  "mods.music_prev_key_desc": "前の曲に戻ります。"
 }

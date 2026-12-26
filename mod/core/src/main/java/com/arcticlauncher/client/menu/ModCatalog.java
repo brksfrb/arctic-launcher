@@ -312,6 +312,10 @@ final class ModCatalog {
 							f.toggle(Lang.t("mods.music_artist"), Lang.t("mods.music_artist_description"), () -> c.musicArtist, on -> c.musicArtist = on);
 							f.toggle(Lang.t("mods.music_progress"), Lang.t("mods.music_progress_description"), () -> c.musicProgress, on -> c.musicProgress = on);
 							f.toggle(Lang.t("mods.music_spotify_only"), Lang.t("mods.music_spotify_only_description"), () -> c.musicSpotifyOnly, on -> c.musicSpotifyOnly = on);
+							f.section(Lang.t("mods.music_controls"));
+							f.key(Lang.t("mods.music_play_pause_key"), Lang.t("mods.music_play_pause_key_desc"), Form.key(() -> c.musicPlayPauseKey, k -> c.musicPlayPauseKey = k));
+							f.key(Lang.t("mods.music_next_key"), Lang.t("mods.music_next_key_desc"), Form.key(() -> c.musicNextKey, k -> c.musicNextKey = k));
+							f.key(Lang.t("mods.music_prev_key"), Lang.t("mods.music_prev_key_desc"), Form.key(() -> c.musicPrevKey, k -> c.musicPrevKey = k));
 						}
 						if ("minimap".equals(w.id)) {
 							f.section(Lang.t("mods.map"));
