@@ -85,13 +85,15 @@ public final class LegacyCosmeticLayer {
 		boolean animate = !ArcticClient.config().reduceCapeMotion;
 		float time = animate ? CuboidModel.Piece.time() : 0f;
 		for (String worn : look.cosmetics) {
-			if (cosmetics.drawable(worn) == null) {
+			Cosmetics.Item item = cosmetics.drawable(worn);
+			if (item == null) {
 				continue;
 			}
+			boolean grounded = "aura".equals(item.slot);
 			com.arcticlauncher.client.looks.Fit fit = look.fit(worn);
 			LegacyCosmetics.Mesh mesh = LegacyCosmetics.mesh(worn);
 			if (mesh != null) {
-				drawMesh(player, tickDelta, mesh, animate, fit, showCape(player));
+				drawMesh(player, tickDelta, mesh, animate, fit, showCape(player), grounded);
 				continue;
 			}
 			LegacyCosmetics.Cuboid cuboid = LegacyCosmetics.cuboid(worn);
@@ -104,7 +106,9 @@ public final class LegacyCosmeticLayer {
 					continue;
 				}
 				GlStateManager.pushMatrix();
-				place(piece.attach);
+				if (piece.attach != Attach.GROUND && !(grounded && piece.attach == Attach.BODY)) {
+					place(piece.attach);
+				}
 				if (cape) {
 					placeCape(player, tickDelta);
 				}
@@ -211,13 +215,15 @@ public final class LegacyCosmeticLayer {
 
 	/** A sculpted cosmetic: each part it follows, its idle animation (at rest when motion is frozen), and its glow. */
 	private void drawMesh(AbstractClientPlayerEntity player, float tickDelta, LegacyCosmetics.Mesh mesh, boolean animate,
-			com.arcticlauncher.client.looks.Fit fit, boolean showCape) {
+			com.arcticlauncher.client.looks.Fit fit, boolean showCape, boolean grounded) {
 		for (MeshDraw.Group group : mesh.groups) {
 			if (group.attach == Attach.CAPE && !showCape) {
 				continue;
 			}
 			GlStateManager.pushMatrix();
-			place(group.attach);
+			if (group.attach != Attach.GROUND && !(grounded && group.attach == Attach.BODY)) {
+				place(group.attach);
+			}
 			fit(fit);
 			for (int primitive : group.primitives) {
 				draw(mesh.textureOf(primitive), new Pass(mesh, primitive, group.attach, animate, false));

@@ -495,13 +495,15 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 		Cosmetics cosmetics = ArcticClient.looks().cosmetics();
 		float t = ArcticClient.config().reduceCapeMotion ? 0f : CuboidModel.Piece.time();
 		for (String worn : look.cosmetics) {
-			if (cosmetics.drawable(worn) == null) {
+			Cosmetics.Item item = cosmetics.drawable(worn);
+			if (item == null) {
 				continue;
 			}
+			boolean grounded = "aura".equals(item.slot);
 			com.arcticlauncher.client.looks.Fit fit = look.fit(worn);
 			MeshModels.Baked sculpted = MeshModels.get(worn);
 			if (sculpted != null) {
-				drawMesh(pose, canvas, light, sculpted, fit, showCape);
+				drawMesh(pose, canvas, light, sculpted, fit, showCape, grounded);
 				continue;
 			}
 			CosmeticModels.Baked baked = CosmeticModels.get(worn);
@@ -514,7 +516,9 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 					continue;
 				}
 				pose.pushPose();
-				place(part(piece.attach), pose);
+				if (piece.attach != Attach.GROUND && !(grounded && piece.attach == Attach.BODY)) {
+					place(part(piece.attach), pose);
+				}
 				if (cape) {
 					placeCape(pose, capeLift, capeSway);
 				}
@@ -567,14 +571,16 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 	}
 
 	/** A sculpted cosmetic: each part it follows, its idle animation (at rest when motion is frozen), and its glow. */
-	private void drawMesh(PoseStack pose, Canvas canvas, int light, MeshModels.Baked sculpted, com.arcticlauncher.client.looks.Fit fit, boolean showCape) {
+	private void drawMesh(PoseStack pose, Canvas canvas, int light, MeshModels.Baked sculpted, com.arcticlauncher.client.looks.Fit fit, boolean showCape, boolean grounded) {
 		boolean animate = !ArcticClient.config().reduceCapeMotion;
 		for (com.arcticlauncher.client.looks.MeshDraw.Group group : sculpted.groups) {
 			if (group.attach == Attach.CAPE && !showCape) {
 				continue;
 			}
 			pose.pushPose();
-			place(part(group.attach), pose);
+			if (group.attach != Attach.GROUND && !(grounded && group.attach == Attach.BODY)) {
+				place(part(group.attach), pose);
+			}
 			fit(pose, fit);
 			for (int primitive : sculpted.primitives(group)) {
 				canvas.base(pose, sculpted.textureOf(primitive), xf -> sculpted.emit(primitive, group.attach, animate, xf, light, false));
