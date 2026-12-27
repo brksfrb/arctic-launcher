@@ -283,7 +283,6 @@ final class ModCatalog {
 			chat(out, c);
 		}
 		social(out, c);
-		out.add(hudStyle(c));
 		for (final HudWidget w : ArcticClient.hud().widgets()) {
 			final HudSlot slot = ArcticClient.hud().slot(w);
 			Mod m = new Mod("hud." + w.id, w.name, w.description, w.id, Category.HUD, "hud widget" + widgetKeywords(w.id)) // i18n-ignore
@@ -1148,12 +1147,13 @@ final class ModCatalog {
 					f.section(Lang.t("mods.size"));
 					f.slider(Lang.t("mods.scale"), () -> c.mobSizeFactor, v -> c.mobSizeFactor = v, 0.25, 3.0, 0.05, "%.2fx");
 				}));
-		out.add(new Mod("titles", Lang.t("mods.hide_titles"), Lang.t("mods.the_big_title_and_subtitle_in_the_middle_of"), "titles", Category.VISUAL,
-				"title subtitle screen text announcement hide")
-				.toggle(() -> c.hideTitles, on -> c.hideTitles = on));
-		out.add(new Mod("titlefixer", Lang.t("mods.title_fixer"), Lang.t("mods.title_fixer_help"), "titles", Category.VISUAL,
-				"title subtitle screen text fit long overflow shrink scale")
-				.toggle(() -> c.titleFixer, on -> c.titleFixer = on));
+		out.add(new Mod("titles", Lang.t("mods.titles"), Lang.t("mods.titles_help"), "titles", Category.VISUAL,
+				"title titles subtitle screen text announcement hide fix fixer fit long overflow shrink scale")
+				.settings((host, f) -> {
+					f.section(Lang.t("mods.titles"));
+					f.toggle(Lang.t("mods.hide_titles"), Lang.t("mods.the_big_title_and_subtitle_in_the_middle_of"), () -> c.hideTitles, on -> c.hideTitles = on);
+					f.toggle(Lang.t("mods.title_fixer"), Lang.t("mods.title_fixer_help"), () -> c.titleFixer, on -> c.titleFixer = on);
+				}));
 		out.add(new Mod("soundchanger", Lang.t("mods.sound_changer"), Lang.t("mods.make_single_sounds_quieter_or_silent"), "sounds", Category.GAMEPLAY,
 				"sound volume mute footstep hurt quiet noise audio")
 				.toggle(() -> c.soundChanger, on -> c.soundChanger = on)
@@ -1344,39 +1344,6 @@ final class ModCatalog {
 		f.toggle(Lang.t("mods.name_tags"), Lang.t("mods.above_players_heads"), () -> c.tierNametags, on -> c.tierNametags = on);
 		f.toggle(Lang.t("mods.tab_list"), Lang.t("mods.in_the_player_list"), () -> c.tierTab, on -> c.tierTab = on);
 		f.note(Lang.t("mods.players_are_looked_up_on") + source.label() + Lang.t("mods.by_their_account_untested_players_show"));
-	}
-
-	private static Mod hudStyle(final ClientConfig c) {
-		final String[][] styles = com.arcticlauncher.client.hud.HudStyles.ALL;
-		String[] names = new String[styles.length];
-		for (int i = 0; i < styles.length; i++) {
-			names[i] = Lang.t(styles[i][1]);
-		}
-		Mod m = new Mod("hudstyle", Lang.t("mods.hud_style"), Lang.t("mods.how_every_hud_widget_looks_in_one_click"), "hud", Category.HUD, "theme look lunar")
-				.settings((host, f) -> {
-					f.section(Lang.t("mods.style"));
-					f.choice(Lang.t("mods.style"), names, () -> {
-						for (int i = 0; i < styles.length; i++) {
-							if (styles[i][0].equals(c.hudStyle)) {
-								return i;
-							}
-						}
-						return -1;
-					}, i -> {
-						c.hudStyle = styles[i][0];
-						com.arcticlauncher.client.hud.HudStyles.apply(c.hudStyle, ArcticClient.hud(), ArcticClient.style());
-					});
-					for (String[] st : styles) {
-						f.note(Lang.t(st[1]) + ": " + Lang.t(st[2]));
-					}
-					f.note(Lang.t("mods.change_single_widgets_on_their_own_pages"));
-				});
-		for (HudWidget w : ArcticClient.hud().widgets()) {
-			if ("fps".equals(w.id)) {
-				m.widget = w;
-			}
-		}
-		return m;
 	}
 
 	private static String[] labels(int[] values, String unit) {

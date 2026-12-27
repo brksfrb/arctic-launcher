@@ -1115,5 +1115,7 @@
   "mods.inv_btn_take_all": "Hepsini al",
   "mods.inv_btn_deposit_all": "Hepsini koy",
   "mods.inv_btn_drop_chest": "Sandıktakilerin hepsini at",
-  "mods.inv_btn_drop_inv": "Envanterdekilerin hepsini at"
+  "mods.inv_btn_drop_inv": "Envanterdekilerin hepsini at",
+  "mods.titles": "Titles",
+  "mods.titles_help": "Hide or resize on-screen titles and subtitles"
 }

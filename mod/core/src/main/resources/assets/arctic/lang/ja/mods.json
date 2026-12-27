@@ -1115,5 +1115,7 @@
   "mods.inv_btn_take_all": "Take all",
   "mods.inv_btn_deposit_all": "Deposit all",
   "mods.inv_btn_drop_chest": "Drop all from chest",
-  "mods.inv_btn_drop_inv": "Drop all from inventory"
+  "mods.inv_btn_drop_inv": "Drop all from inventory",
+  "mods.titles": "Titles",
+  "mods.titles_help": "Hide or resize on-screen titles and subtitles"
 }

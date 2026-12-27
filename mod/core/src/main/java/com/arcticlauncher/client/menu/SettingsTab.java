@@ -68,6 +68,28 @@ final class SettingsTab implements MenuTab {
 			f.toggle(Lang.t("mods.loading_screen"), Lang.t("mods.loading_screen_hint"), () -> c.arcticLoadingScreen, on -> c.arcticLoadingScreen = on);
 		}
 
+		f.section(Lang.t("mods.hud_style"));
+		final String[][] hudStyles = com.arcticlauncher.client.hud.HudStyles.ALL;
+		String[] hudStyleNames = new String[hudStyles.length];
+		for (int i = 0; i < hudStyles.length; i++) {
+			hudStyleNames[i] = Lang.t(hudStyles[i][1]);
+		}
+		f.choice(Lang.t("mods.style"), hudStyleNames, () -> {
+			for (int i = 0; i < hudStyles.length; i++) {
+				if (hudStyles[i][0].equals(c.hudStyle)) {
+					return i;
+				}
+			}
+			return -1;
+		}, i -> {
+			c.hudStyle = hudStyles[i][0];
+			com.arcticlauncher.client.hud.HudStyles.apply(c.hudStyle, ArcticClient.hud(), ArcticClient.style());
+		});
+		for (String[] hs : hudStyles) {
+			f.note(Lang.t(hs[1]) + ": " + Lang.t(hs[2]));
+		}
+		f.note(Lang.t("mods.change_single_widgets_on_their_own_pages"));
+
 		f.section(Lang.t("mods.menu_editor"));
 		f.toggle(Lang.t("mods.menu_editor"), Lang.t("mods.menu_editor_hint"), () -> c.menuEditor, on -> {
 			c.menuEditor = on;
