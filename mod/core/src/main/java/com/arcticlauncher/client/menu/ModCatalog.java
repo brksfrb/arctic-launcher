@@ -773,12 +773,17 @@ final class ModCatalog {
 					f.note(Lang.t("mods.it_clicks_one_slot_per_tick_like_you_would"));
 				}));
 		out.add(new Mod("particles", Lang.t("mods.particle_control"), Lang.t("mods.show_only_a_share_of_the_particles_fewer"), "particles",
-				Category.VISUAL, "particles fps performance crit smoke explosion")
+				Category.VISUAL, "particles fps performance crit smoke explosion potion effect swirl beacon self local other players")
 				.toggle(() -> c.particleControl, on -> c.particleControl = on)
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.amount"));
 					f.stepper(Lang.t("mods.show"), () -> c.particleAmount, v -> c.particleAmount = (int) v, 0, 100, 10, "%.0f%%");
 					f.note(Lang.t("mods.100_is_the_games_own_amount_0_shows_none"));
+					f.section(Lang.t("mods.hide_my_potion_particles"));
+					f.toggle(Lang.t("mods.hide_my_potion_particles"), Lang.t("mods.hide_my_potion_particles_description"),
+							() -> c.hideOwnPotionParticles, on -> c.hideOwnPotionParticles = on);
+					f.toggle(Lang.t("mods.hide_other_players_potion_particles"), Lang.t("mods.hide_other_players_potion_particles_description"),
+							() -> c.hideOtherPlayersPotionParticles, on -> c.hideOtherPlayersPotionParticles = on);
 					f.section(Lang.t("mods.kinds_off_never_shown"));
 					for (int k = 0; k < com.arcticlauncher.client.feature.ParticleKinds.LABELS.length; k++) {
 						final int bit = 1 << k;
@@ -786,12 +791,6 @@ final class ModCatalog {
 								() -> (c.particleOff & bit) == 0, on -> c.particleOff = on ? c.particleOff & ~bit : c.particleOff | bit);
 					}
 				}));
-		out.add(new Mod("hideownpotionparticles", Lang.t("mods.hide_my_potion_particles"), Lang.t("mods.hide_my_potion_particles_description"), "particles",
-				Category.VISUAL, "self local player potion effect swirl beacon particles")
-				.toggle(() -> c.hideOwnPotionParticles, on -> c.hideOwnPotionParticles = on));
-		out.add(new Mod("hideotherplayerspotionparticles", Lang.t("mods.hide_other_players_potion_particles"), Lang.t("mods.hide_other_players_potion_particles_description"), "particles",
-				Category.VISUAL, "remote other players potion effect swirl beacon particles")
-				.toggle(() -> c.hideOtherPlayersPotionParticles, on -> c.hideOtherPlayersPotionParticles = on));
 		out.add(new Mod("helditem", Lang.t("mods.held_item"), Lang.t("mods.move_and_resize_your_hands_and_the_item_you"), "helditem",
 				Category.VISUAL, "hand item position size view model offset")
 				.toggle(() -> c.heldItem, on -> c.heldItem = on)
