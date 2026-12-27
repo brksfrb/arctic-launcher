@@ -6,23 +6,17 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.TimeUnit;
 
-import com.arcticlauncher.client.Lang;
 /**
- * The graphics card's load and video memory. Java has no way to ask for these, so a background
- * thread reads them from the card's own tools, only while a widget asks for them:
- * NVIDIA's {@code nvidia-smi} (any system), the kernel's AMD files (Linux) and Windows' GPU
- * performance counters (other cards; they are named in English only). When none answers the
- * numbers stay unknown (-1) and the widgets say "--".
+ * The graphics card's load and video memory. Reads from a single persistent streaming tool
+ * ({@code nvidia-smi -l 2} on NVIDIA, kernel sysfs on Linux AMD, or {@code typeperf -si 3} on
+ * Windows non-NVIDIA) on a low-priority background daemon thread instead of spawning new processes
+ * every 2 seconds (which causes NVML / PDH micro-stutters). Stops automatically when idle.
  */
 final class Gpu {
 	private static final long POLL_MS = 2000;
 	/** The thread stops polling this long after the last widget asked. */
 	private static final long IDLE_MS = 10_000;
-	private static final long COMMAND_TIMEOUT_S = 5;
 
 	private static volatile double load = -1;
 	private static volatile double usedMb = -1;
@@ -54,170 +48,185 @@ final class Gpu {
 		return totalMb;
 	}
 
-	private static synchronized void touch() {
+	private static void touch() {
 		askedAt = System.currentTimeMillis();
 		if (thread != null && thread.isAlive()) {
 			return;
 		}
-		thread = new Thread(Gpu::run, "Arctic GPU stats");
-		thread.setDaemon(true);
-		thread.start();
+		startThread();
+	}
+
+	private static synchronized void startThread() {
+		if (thread != null && thread.isAlive()) {
+			return;
+		}
+		Thread t = new Thread(Gpu::run, "Arctic GPU stats"); // i18n-ignore: thread name
+		t.setDaemon(true);
+		t.setPriority(Thread.MIN_PRIORITY);
+		thread = t;
+		t.start();
 	}
 
 	private static void run() {
-		while (System.currentTimeMillis() - askedAt < IDLE_MS) {
+		while (isActive()) {
 			try {
-				poll();
-				Thread.sleep(POLL_MS);
+				if (!nvidiaFailed && streamNvidia()) {
+					continue;
+				}
+				nvidiaFailed = true;
+				if (!sysfsFailed && pollSysfsLoop()) {
+					continue;
+				}
+				sysfsFailed = true;
+				if (!countersFailed && streamWindowsCounters()) {
+					continue;
+				}
+				countersFailed = true;
+				load = -1;
+				usedMb = -1;
+				totalMb = -1;
+				return;
 			} catch (InterruptedException e) {
 				return;
 			} catch (Throwable t) {
 				load = -1;
+				return;
 			}
 		}
 	}
 
-	private static void poll() {
-		if (!nvidiaFailed && nvidia()) {
-			return;
-		}
-		nvidiaFailed = true;
-		if (!sysfsFailed && sysfs()) {
-			return;
-		}
-		sysfsFailed = true;
-		if (!countersFailed && counters()) {
-			return;
-		}
-		countersFailed = true;
-		load = -1;
-		usedMb = -1;
-		totalMb = -1;
+	private static boolean isActive() {
+		return System.currentTimeMillis() - askedAt < IDLE_MS;
 	}
 
-	private static boolean nvidia() {
-		List<String> out = run("nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits");
-		if (out == null && isWindows()) {
-			out = run("C:\\Windows\\System32\\nvidia-smi.exe", "--query-gpu=utilization.gpu,memory.used,memory.total",
-					"--format=csv,noheader,nounits");
-		}
-		if (out == null || out.isEmpty()) {
-			return false;
-		}
-		String[] p = out.get(0).split(",");
-		if (p.length < 3) {
-			return false;
-		}
-		try {
-			load = Double.parseDouble(p[0].trim());
-			usedMb = Double.parseDouble(p[1].trim());
-			totalMb = Double.parseDouble(p[2].trim());
+	/** Streams one persistent {@code nvidia-smi -l 2} process so NVML initializes only once. */
+	private static boolean streamNvidia() {
+		if (streamNvidiaCmd("nvidia-smi")) {
 			return true;
-		} catch (NumberFormatException e) {
-			return false;
 		}
+		return isWindows() && streamNvidiaCmd("C:\\Windows\\System32\\nvidia-smi.exe");
 	}
 
-	private static boolean sysfs() {
+	private static boolean streamNvidiaCmd(String exe) {
+		Process p = null;
+		boolean gotAny = false;
+		try {
+			ProcessBuilder pb = new ProcessBuilder(
+					exe, "--query-gpu=utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits", "-l", "2");
+			pb.redirectErrorStream(true);
+			p = pb.start();
+			try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+				String line;
+				while (isActive() && (line = r.readLine()) != null) {
+					String[] parts = line.split(",");
+					if (parts.length < 3) {
+						continue;
+					}
+					try {
+						load = Double.parseDouble(parts[0].trim());
+						usedMb = Double.parseDouble(parts[1].trim());
+						totalMb = Double.parseDouble(parts[2].trim());
+						gotAny = true;
+					} catch (NumberFormatException ignored) {
+					}
+				}
+			}
+		} catch (IOException e) {
+			return false;
+		} finally {
+			if (p != null) {
+				p.destroyForcibly();
+			}
+		}
+		return gotAny;
+	}
+
+	private static boolean pollSysfsLoop() throws InterruptedException {
 		File[] cards = new File("/sys/class/drm").listFiles();
 		if (cards == null) {
 			return false;
 		}
+		File busy = null;
+		File used = null;
+		File total = null;
 		for (File card : cards) {
-			File busy = new File(card, "device/gpu_busy_percent");
-			if (!card.getName().startsWith("card") || !busy.isFile()) {
-				continue;
+			File b = new File(card, "device/gpu_busy_percent");
+			if (card.getName().startsWith("card") && b.isFile()) {
+				busy = b;
+				used = new File(card, "device/mem_info_vram_used");
+				total = new File(card, "device/mem_info_vram_total");
+				break;
 			}
+		}
+		if (busy == null) {
+			return false;
+		}
+		while (isActive()) {
 			try {
 				load = Double.parseDouble(read(busy));
-				File used = new File(card, "device/mem_info_vram_used");
-				File total = new File(card, "device/mem_info_vram_total");
 				usedMb = used.isFile() ? Double.parseDouble(read(used)) / 1048576 : -1;
 				totalMb = total.isFile() ? Double.parseDouble(read(total)) / 1048576 : -1;
-				return true;
 			} catch (IOException | NumberFormatException e) {
 				return false;
 			}
+			Thread.sleep(POLL_MS);
 		}
-		return false;
+		return true;
 	}
 
 	private static String read(File f) throws IOException {
 		return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim();
 	}
 
-	/** Windows' performance counters: the 3D engines' load and the dedicated memory in use. */
-	private static boolean counters() {
+	/** Streams one persistent {@code typeperf -si 3} process for Windows non-NVIDIA GPUs. */
+	private static boolean streamWindowsCounters() {
 		if (!isWindows()) {
 			return false;
 		}
-		double[] engines = counterSum("\\GPU Engine(*engtype_3D)\\Utilization Percentage"); // i18n-ignore
-		double[] memory = counterSum("\\GPU Adapter Memory(*)\\Dedicated Usage"); // i18n-ignore
-		if (engines == null) {
-			return false;
-		}
-		load = Math.min(100, engines[0]);
-		usedMb = memory == null ? -1 : memory[0] / 1048576;
-		totalMb = -1;
-		return true;
-	}
-
-	/** One typeperf sample of a counter path, the instances added up; null when it gave nothing. */
-	private static double[] counterSum(String path) {
-		List<String> out = run("typeperf", path, "-sc", "1");
-		if (out == null) {
-			return null;
-		}
-		for (String line : out) {
-			if (!line.startsWith("\"") || line.startsWith("\"(PDH-CSV")) {
-				continue;
-			}
-			String[] cells = line.split("\",\"");
-			double sum = 0;
-			boolean any = false;
-			for (int i = 1; i < cells.length; i++) {
-				try {
-					sum += Double.parseDouble(cells[i].replace("\"", "").trim());
-					any = true;
-				} catch (NumberFormatException e) {
-					// a blank sample
+		Process p = null;
+		boolean gotAny = false;
+		try {
+			ProcessBuilder pb = new ProcessBuilder(
+					"typeperf",
+					"\\GPU Engine(*engtype_3D)\\Utilization Percentage", // i18n-ignore
+					"-si", "3");
+			pb.redirectErrorStream(true);
+			p = pb.start();
+			try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+				String line;
+				while (isActive() && (line = r.readLine()) != null) {
+					if (!line.startsWith("\"") || line.startsWith("\"(PDH-CSV")) {
+						continue;
+					}
+					String[] cells = line.split("\",\"");
+					double sum = 0;
+					boolean any = false;
+					for (int i = 1; i < cells.length; i++) {
+						try {
+							sum += Double.parseDouble(cells[i].replace("\"", "").trim());
+							any = true;
+						} catch (NumberFormatException ignored) {
+						}
+					}
+					if (any) {
+						load = Math.min(100, sum);
+						usedMb = -1;
+						totalMb = -1;
+						gotAny = true;
+					}
 				}
 			}
-			return any ? new double[] {sum} : null;
+		} catch (IOException e) {
+			return false;
+		} finally {
+			if (p != null) {
+				p.destroyForcibly();
+			}
 		}
-		return null;
+		return gotAny;
 	}
 
 	private static boolean isWindows() {
 		return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win");
-	}
-
-	/** Runs a command and returns its lines, or null when it can't run or fails. */
-	private static List<String> run(String... command) {
-		Process p = null;
-		try {
-			ProcessBuilder pb = new ProcessBuilder(command);
-			pb.redirectErrorStream(true);
-			p = pb.start();
-			List<String> lines = new ArrayList<String>();
-			BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
-			String line;
-			while ((line = r.readLine()) != null) {
-				lines.add(line);
-			}
-			if (!p.waitFor(COMMAND_TIMEOUT_S, TimeUnit.SECONDS) || p.exitValue() != 0) {
-				return null;
-			}
-			return lines;
-		} catch (IOException e) {
-			return null;
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			return null;
-		} finally {
-			if (p != null) {
-				p.destroy();
-			}
-		}
 	}
 }

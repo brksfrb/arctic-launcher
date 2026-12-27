@@ -5,12 +5,13 @@ import java.lang.reflect.Method;
 
 /**
  * The computer's numbers for the resource widgets: the game's and the whole machine's CPU load,
- * the machine's memory, and how fast the game allocates memory. The load numbers come from the
- * JVM's operating-system bean (read through the exported {@code com.sun.management} interface, by
- * name, so a JVM without it just shows nothing) and are sampled twice a second, not every frame.
+ * the machine's memory, and how fast the game allocates memory. All OS/MXBean queries run on a
+ * low-priority background daemon thread (never on the render thread, where Windows PDH queries
+ * inside {@code OperatingSystemMXBean.getCpuLoad()} can stall frames for 15–80 ms).
  */
 final class Resources {
-	private static final long REFRESH_NS = 500_000_000L;
+	private static final long POLL_MS = 1000L;
+	private static final long IDLE_MS = 10_000L;
 	private static final double MB = 1024 * 1024;
 
 	private static final Object OS = ManagementFactory.getOperatingSystemMXBean();
@@ -19,12 +20,12 @@ final class Resources {
 	private static final Method TOTAL_RAM = method("getTotalPhysicalMemorySize");
 	private static final Method FREE_RAM = method("getFreePhysicalMemorySize");
 
-	private static long sampledAt;
-	private static double processCpu = -1;
-	private static double systemCpu = -1;
-	private static long allocAt;
-	private static long allocUsed;
-	private static double allocRate = -1;
+	private static volatile double processCpu = -1;
+	private static volatile double systemCpu = -1;
+	private static volatile double[] memory;
+	private static volatile double allocRate = -1;
+	private static volatile long askedAt;
+	private static Thread thread;
 
 	private Resources() {}
 
@@ -59,24 +60,66 @@ final class Resources {
 		}
 	}
 
-	private static void sample(long now) {
-		if (sampledAt != 0 && now - sampledAt < REFRESH_NS) {
+	private static void touch() {
+		askedAt = System.currentTimeMillis();
+		if (thread != null && thread.isAlive()) {
 			return;
 		}
-		sampledAt = now;
-		processCpu = number(PROCESS_CPU);
-		systemCpu = number(SYSTEM_CPU);
+		startThread();
+	}
+
+	private static synchronized void startThread() {
+		if (thread != null && thread.isAlive()) {
+			return;
+		}
+		Thread t = new Thread(Resources::run, "Arctic Resource stats"); // i18n-ignore: thread name
+		t.setDaemon(true);
+		t.setPriority(Thread.MIN_PRIORITY);
+		thread = t;
+		t.start();
+	}
+
+	private static void run() {
+		long allocAt = 0;
+		long allocUsed = 0;
+		while (System.currentTimeMillis() - askedAt < IDLE_MS) {
+			try {
+				processCpu = number(PROCESS_CPU);
+				systemCpu = number(SYSTEM_CPU);
+
+				double total = number(TOTAL_RAM);
+				double free = number(FREE_RAM);
+				memory = (total > 0 && free >= 0) ? new double[] {(total - free) / MB, total / MB} : null;
+
+				long now = System.nanoTime();
+				Runtime rt = Runtime.getRuntime();
+				long used = rt.totalMemory() - rt.freeMemory();
+				if (allocAt != 0 && used >= allocUsed) {
+					double dt = (now - allocAt) / 1e9;
+					if (dt > 0) {
+						allocRate = (used - allocUsed) / MB / dt;
+					}
+				}
+				allocAt = now;
+				allocUsed = used;
+
+				Thread.sleep(POLL_MS);
+			} catch (InterruptedException e) {
+				return;
+			} catch (Throwable ignored) {
+			}
+		}
 	}
 
 	/** The game's share of the whole CPU in percent, or -1 when the JVM can't say. */
-	static synchronized double gameCpu() {
-		sample(System.nanoTime());
+	static double gameCpu() {
+		touch();
 		return percent(processCpu);
 	}
 
 	/** The whole machine's CPU load in percent, or -1. */
-	static synchronized double systemCpu() {
-		sample(System.nanoTime());
+	static double systemCpu() {
+		touch();
 		return percent(systemCpu);
 	}
 
@@ -86,12 +129,8 @@ final class Resources {
 
 	/** {used MB, total MB} of the machine's memory, or null when the JVM can't say. */
 	static double[] systemMemory() {
-		double total = number(TOTAL_RAM);
-		double free = number(FREE_RAM);
-		if (total <= 0 || free < 0) {
-			return null;
-		}
-		return new double[] {(total - free) / MB, total / MB};
+		touch();
+		return memory;
 	}
 
 	/**
@@ -99,18 +138,8 @@ final class Resources {
 	 * since the last sample; a collection in between makes it fall, and that interval keeps the
 	 * previous number. -1 until the first number.
 	 */
-	static synchronized double allocationMbPerSecond() {
-		long now = System.nanoTime();
-		if (allocAt != 0 && now - allocAt < REFRESH_NS) {
-			return allocRate;
-		}
-		Runtime rt = Runtime.getRuntime();
-		long used = rt.totalMemory() - rt.freeMemory();
-		if (allocAt != 0 && used >= allocUsed) {
-			allocRate = (used - allocUsed) / MB / ((now - allocAt) / 1e9);
-		}
-		allocAt = now;
-		allocUsed = used;
+	static double allocationMbPerSecond() {
+		touch();
 		return allocRate;
 	}
 }
