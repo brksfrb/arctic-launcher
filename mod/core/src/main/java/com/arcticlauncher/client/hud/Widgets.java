@@ -259,6 +259,14 @@ final class Widgets {
 							out.append(out.length() == 0 ? "" : "  ").append(Lang.t(kind[1])).append(' ').append(Math.round(left * 100)).append('%');
 						}
 					}
+					long nowMs = System.currentTimeMillis();
+					for (com.arcticlauncher.client.serverapi.ServerApi.ServerCooldown sc : com.arcticlauncher.client.serverapi.ServerApi.activeCooldowns()) {
+						long rem = sc.remainingMs(nowMs);
+						if (rem > 0) {
+							out.append(out.length() == 0 ? "" : "  ").append(sc.label).append(' ')
+									.append(String.format(Locale.ROOT, "%.1fs", rem / 1000.0));
+						}
+					}
 					return out.length() == 0 ? (preview ? Lang.t("hud.pearl_60") : "--") : out.toString();
 				}
 			});

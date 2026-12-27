@@ -102,6 +102,10 @@ public final class SvcPayload {
 	public static final Identifier POLARIUM_HELLO = Identifier.fromNamespaceAndPath("polarium", "hello");
 	/** Uploads a local .schem file to a server that announced arctic:schem. */
 	public static final Identifier SCHEM = Identifier.fromNamespaceAndPath("arctic", "schem");
+	/** Arctic Server API (JSON v1): mod rules, waypoints, cooldowns, teams, notifications, presence. */
+	public static final Identifier API = Identifier.fromNamespaceAndPath("arctic", "api");
+	/** Lunar Apollo read-only compatibility channel. */
+	public static final Identifier APOLLO = Identifier.fromNamespaceAndPath("lunar", "apollo");
 	//#else
 	// Before 1.21 there was no fromNamespaceAndPath/withDefaultNamespace, just constructors.
 	public static final Identifier SECRET = new Identifier("voicechat", "secret");
@@ -110,9 +114,11 @@ public final class SvcPayload {
 	public static final Identifier HELLO = new Identifier("arctic", "hello");
 	public static final Identifier POLARIUM_HELLO = new Identifier("polarium", "hello");
 	public static final Identifier SCHEM = new Identifier("arctic", "schem");
+	public static final Identifier API = new Identifier("arctic", "api");
+	public static final Identifier APOLLO = new Identifier("lunar", "apollo");
 	//#endif
 	/** Anything bigger isn't a secret. */
-	private static final int MAX = 4096;
+	private static final int MAX = 65536;
 	/** SVC's compatibility version for 2.6.x. */
 	private static final int COMPATIBILITY_VERSION = 20;
 
@@ -124,7 +130,7 @@ public final class SvcPayload {
 	/** Whether Arctic reads and writes this payload itself. */
 	public static boolean handles(Identifier id) {
 		// The hello and the server's channel list are Arctic's own, whether or not voice chat is.
-		return HELLO.equals(id) || POLARIUM_HELLO.equals(id) || SCHEM.equals(id) || (OWN_REGISTER && REGISTER.equals(id)) || (ENABLED && (SECRET.equals(id) || REQUEST.equals(id)));
+		return HELLO.equals(id) || POLARIUM_HELLO.equals(id) || SCHEM.equals(id) || API.equals(id) || APOLLO.equals(id) || (OWN_REGISTER && REGISTER.equals(id)) || (ENABLED && (SECRET.equals(id) || REQUEST.equals(id)));
 	}
 
 	/** The channels a server announced in its {@code minecraft:register}, separated by NUL characters. */
@@ -143,6 +149,14 @@ public final class SvcPayload {
 		if (REGISTER.equals(channel)) {
 			// Say hello to the servers that list a hello channel (Arctic's, and Polarium's on its behalf).
 			Greeter.greet(connection, channelsIn(data));
+			return;
+		}
+		if (API.equals(channel)) {
+			com.arcticlauncher.client.serverapi.ServerApi.handleJson(data);
+			return;
+		}
+		if (APOLLO.equals(channel)) {
+			com.arcticlauncher.client.serverapi.ServerApi.handleApollo(data);
 			return;
 		}
 		VoiceLink voice = ArcticClient.voice();
@@ -200,6 +214,7 @@ public final class SvcPayload {
 		com.google.gson.JsonObject json = new com.google.gson.JsonObject();
 		json.addProperty("version", version);
 		json.addProperty("launcher", "arctic");
+		json.addProperty("api", com.arcticlauncher.client.serverapi.ServerApi.PROTOCOL_VERSION);
 		return of(HELLO, json.toString().getBytes(StandardCharsets.UTF_8));
 	}
 

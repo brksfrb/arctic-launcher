@@ -47,6 +47,7 @@ public final class Greeter {
 			greeted = connection;
 			schemSupported = false;
 			GREETINGS.clear();
+			com.arcticlauncher.client.serverapi.ServerApi.reset();
 		}
 		if (channels.contains(SvcPayload.SCHEM.toString())) {
 			schemSupported = true;

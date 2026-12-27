@@ -61,18 +61,20 @@ public final class Waypoints {
 
 	/** The waypoints of the world you're in, in your dimension (a copy). */
 	public synchronized List<Waypoint> here(Platform p) {
-		String key = p.worldKey();
-		List<Waypoint> all = key == null ? null : byWorld.get(key);
-		if (all == null) {
-			return Collections.emptyList();
-		}
 		String dim = p.dimension();
 		List<Waypoint> out = new ArrayList<Waypoint>();
-		for (Waypoint w : all) {
-			if (w != null && dim.equals(w.dim)) {
-				out.add(w);
+		if (!com.arcticlauncher.client.serverapi.ServerApi.isModDisabled("waypoints")) {
+			String key = p.worldKey();
+			List<Waypoint> all = key == null ? null : byWorld.get(key);
+			if (all != null) {
+				for (Waypoint w : all) {
+					if (w != null && dim.equals(w.dim)) {
+						out.add(w);
+					}
+				}
 			}
 		}
+		out.addAll(com.arcticlauncher.client.serverapi.ServerApi.waypointsIn(dim));
 		return out;
 	}
 

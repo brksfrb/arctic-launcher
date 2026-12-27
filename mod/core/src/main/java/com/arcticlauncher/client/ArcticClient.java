@@ -511,6 +511,9 @@ public final class ArcticClient {
 			launcherJoin.tick(platform);
 		}
 		boolean watching = com.arcticlauncher.client.replay.Replays.watching();
+		if (!platform.inWorld()) {
+			com.arcticlauncher.client.serverapi.ServerApi.reset();
+		}
 		if (watching || !platform.inWorld()) {
 			com.arcticlauncher.client.feature.TabBadge.reset();
 			knownBuffer.clear();
