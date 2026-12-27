@@ -22,7 +22,7 @@ use crate::java;
 use crate::storage::location::is_document_portal_path;
 
 /// How often the watcher checks for exit or a kill request.
-const WATCH_INTERVAL: Duration = Duration::from_millis(250);
+const WATCH_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Log lines printed right around the moment the game window opens:
 /// modern versions (1.13+), LWJGL 2 era, and a late fallback.
@@ -325,10 +325,18 @@ fn spawn_in(
         {
             log::warn!("saving game settings: {e}");
         }
-        drain_readers([out_reader, err_reader].into_iter().flatten().collect());
+        let drain_limit = if code == Some(0) {
+            Duration::from_millis(250)
+        } else {
+            Duration::from_secs(2)
+        };
+        drain_readers_for(
+            [out_reader, err_reader].into_iter().flatten().collect(),
+            drain_limit,
+        );
         killed |= kill.load(Ordering::Relaxed);
         let hook = if code.is_some() {
-            std::fs::read_to_string(&log_path)
+            read_log_tail(&log_path, 64 * 1024)
                 .map(|log| crate::crash::ShutdownHook::from_log(&log))
                 .unwrap_or(crate::crash::ShutdownHook::NotInstalled)
         } else {
@@ -468,8 +476,24 @@ fn spawn_in(
 }
 
 /// Descendants may inherit pipes: EOF is not guaranteed when the game exits.
+fn read_log_tail(path: &Path, max_bytes: u64) -> io::Result<String> {
+    let mut file = File::open(path)?;
+    let len = file.metadata()?.len();
+    if len > max_bytes {
+        file.seek(std::io::SeekFrom::Start(len - max_bytes))?;
+    }
+    let mut buf = Vec::with_capacity(len.min(max_bytes) as usize);
+    file.read_to_end(&mut buf)?;
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+#[cfg(test)]
 fn drain_readers(readers: Vec<std::thread::JoinHandle<()>>) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    drain_readers_for(readers, Duration::from_secs(2));
+}
+
+fn drain_readers_for(readers: Vec<std::thread::JoinHandle<()>>, timeout: Duration) {
+    let deadline = std::time::Instant::now() + timeout;
     while readers.iter().any(|reader| !reader.is_finished()) && std::time::Instant::now() < deadline
     {
         std::thread::sleep(Duration::from_millis(10));
