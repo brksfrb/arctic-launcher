@@ -1543,10 +1543,17 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public void mentionSound() {
+		com.arcticlauncher.client.config.ClientConfig c = ArcticClient.config();
+		int style = c != null ? c.chatMentionSound : 0;
+		int volPct = c != null ? c.chatMentionVolume : 80;
+		if (style == 3 || volPct <= 0) {
+			return;
+		}
+		float pitch = style == 1 ? 1.85f : style == 2 ? 0.9f : MENTION_PITCH;
 		//#if MC >= 1.9
-		mc().getSoundManager().play(PositionedSoundInstance.method_12521(net.minecraft.sound.Sounds.ENTITY_EXPERIENCE_ORB_PICKUP, MENTION_PITCH));
+		mc().getSoundManager().play(PositionedSoundInstance.method_12521(net.minecraft.sound.Sounds.ENTITY_EXPERIENCE_ORB_PICKUP, pitch));
 		//#else
-		mc().getSoundManager().play(PositionedSoundInstance.master(new Identifier("random.orb"), MENTION_PITCH));
+		mc().getSoundManager().play(PositionedSoundInstance.master(new Identifier("random.orb"), pitch));
 		//#endif
 	}
 

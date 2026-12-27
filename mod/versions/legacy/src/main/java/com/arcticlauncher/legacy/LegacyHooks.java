@@ -521,7 +521,7 @@ public final class LegacyHooks {
 		String text = message.asUnformattedString();
 		ArcticClient.chatLine(text);
 		Text out = LegacyChatCopy.tag(message, data);
-		if (c.chatMentions && Mentions.mentions(text, ArcticClient.platform().playerName())) {
+		if (c.chatMentions && Mentions.mentions(text, ArcticClient.platform().playerName(), c.chatMentionWords)) {
 			out = LegacyChatCopy.tag(new LiteralText("§e» §r"), data).append(out);
 			ArcticClient.platform().mentionSound();
 		}

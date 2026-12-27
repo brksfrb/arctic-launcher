@@ -1200,6 +1200,13 @@ final class ModCatalog {
 					f.toggle(Lang.t("mods.stack_repeated_lines"), Lang.t("mods.show_x3_instead_of_the_same_line_again"), () -> c.chatStack, on -> c.chatStack = on);
 					f.toggle(Lang.t("mods.mentions"), Lang.t("mods.highlight_lines_that_say_your_name_with_a"), () -> c.chatMentions,
 							on -> c.chatMentions = on);
+					chatField(f, Lang.t("mods.mention_words"), "nick, name", () -> c.chatMentionWords, v -> c.chatMentionWords = v);
+					f.choice(Lang.t("mods.mention_sound"), Lang.all("mods.mention_sound_orb", "mods.mention_sound_high", "mods.mention_sound_soft", "mods.off"),
+							() -> Math.max(0, Math.min(3, c.chatMentionSound)), i -> {
+								c.chatMentionSound = i;
+								if (i != 3) ArcticClient.platform().mentionSound();
+							});
+					f.stepper(Lang.t("mods.mention_volume"), () -> c.chatMentionVolume, v -> c.chatMentionVolume = (int) v, 0, 100, 10, "%.0f%%");
 					f.toggle(Lang.t("mods.placeholders"), Lang.t("mods.type_and_it_sends_your_position"), () -> c.chatPlaceholders,
 							on -> c.chatPlaceholders = on);
 					f.note(Lang.t("mods.also") + QuickMessages.PLACEHOLDERS);

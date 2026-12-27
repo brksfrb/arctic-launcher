@@ -1163,16 +1163,24 @@ final class FabricPlatform implements Platform {
 
 	@Override
 	public void mentionSound() {
+		com.arcticlauncher.client.config.ClientConfig c = ArcticClient.config();
+		int style = c != null ? c.chatMentionSound : 0;
+		int volPct = c != null ? c.chatMentionVolume : 80;
+		if (style == 3 || volPct <= 0) {
+			return;
+		}
+		float pitch = style == 1 ? 1.85f : style == 2 ? 0.9f : PING_PITCH;
+		float vol = Math.max(0.05f, Math.min(1f, volPct / 100f));
 		//#if MC >= 1.14
 		mc().getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
 				//#if MC >= 26.4
-				net.minecraft.core.Holder.direct(net.minecraft.sounds.SoundEvents.EXPERIENCE_ORB_PICKUP), PING_PITCH, PING_VOLUME));
+				net.minecraft.core.Holder.direct(net.minecraft.sounds.SoundEvents.EXPERIENCE_ORB_PICKUP), pitch, vol));
 				//#else
-				net.minecraft.sounds.SoundEvents.EXPERIENCE_ORB_PICKUP, PING_PITCH, PING_VOLUME));
+				net.minecraft.sounds.SoundEvents.EXPERIENCE_ORB_PICKUP, pitch, vol));
 				//#endif
 		//#else
 		mc().getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
-				net.minecraft.sound.Sounds.ENTITY_EXPERIENCE_ORB_PICKUP, PING_PITCH, PING_VOLUME));
+				net.minecraft.sound.Sounds.ENTITY_EXPERIENCE_ORB_PICKUP, pitch, vol));
 		//#endif
 	}
 

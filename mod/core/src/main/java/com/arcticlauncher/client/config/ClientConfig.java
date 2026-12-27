@@ -141,6 +141,12 @@ public final class ClientConfig {
 	public boolean chatStack = true;
 	/** Chat lines that say your name are marked, with a soft ping. */
 	public boolean chatMentions = true;
+	/** Extra comma-separated nicknames/words that also trigger a mention ping. */
+	public String chatMentionWords = "";
+	/** Mention ping sound style: 0 Orb, 1 High chime, 2 Soft, 3 Off (highlight only). */
+	public int chatMentionSound = 0;
+	/** Mention ping volume (0-100%). */
+	public int chatMentionVolume = 80;
 	public boolean lowFire;
 	/** 1.7 animations (1.8.9): the sword swings while you block; food and bows swing too; the bow stretches the 1.7 way; sneaking is smooth. */
 	public boolean oldBlockHit;

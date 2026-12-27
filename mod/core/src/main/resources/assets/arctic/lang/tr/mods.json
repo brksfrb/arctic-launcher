@@ -1117,5 +1117,11 @@
   "mods.inv_btn_drop_chest": "Sandıktakilerin hepsini at",
   "mods.inv_btn_drop_inv": "Envanterdekilerin hepsini at",
   "mods.titles": "Titles",
-  "mods.titles_help": "Hide or resize on-screen titles and subtitles"
+  "mods.titles_help": "Hide or resize on-screen titles and subtitles",
+  "mods.mention_words": "Extra mention words",
+  "mods.mention_sound": "Mention sound",
+  "mods.mention_sound_orb": "Orb",
+  "mods.mention_sound_high": "High",
+  "mods.mention_sound_soft": "Soft",
+  "mods.mention_volume": "Mention volume"
 }

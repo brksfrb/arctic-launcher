@@ -384,7 +384,7 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 			out = ChatCopyComponents.tag(message, data).append(ChatCopyComponents.tag(
 					com.arcticlauncher.mod.Compat.literal(" (x" + arctic$repeats + ")").withStyle(ChatFormatting.GRAY), data));
 		}
-		if (c.chatMentions && com.arcticlauncher.client.feature.Mentions.mentions(text, ArcticClient.platform().playerName())) {
+		if (c.chatMentions && com.arcticlauncher.client.feature.Mentions.mentions(text, ArcticClient.platform().playerName(), c.chatMentionWords)) {
 			// Side by side under a plain parent: as the parent, the marker's color
 			// would spread to every part of the message without its own.
 			out = com.arcticlauncher.mod.Compat.empty()
