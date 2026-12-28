@@ -229,7 +229,7 @@ jobs:
   sign-windows:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [build]
-    runs-on: windows-latest
+    runs-on: blink-windows
     environment: release
     permissions:
       contents: read
@@ -269,6 +269,7 @@ jobs:
       - name: Sign with Azure Artifact Signing
         uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
+          cache-dependencies: false
           endpoint: https://eus.codesigning.azure.net/
           signing-account-name: flashhosting-signing
           certificate-profile-name: flashhosting-public
