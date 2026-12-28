@@ -130,5 +130,8 @@
   "replay.video_resolution": "Resolución del vídeo",
   "replay.video_saved": "Vídeo guardado",
   "replay.watch": "Ver",
-  "replay.your_recording_continues": " · Tu grabación continúa."
+  "replay.your_recording_continues": " · Tu grabación continúa.",
+  "replay.options": "Opciones",
+  "replay.apply_server_resource_pack": "Aplicar paquete del servidor",
+  "replay.apply_server_resource_pack_help": "Carga automáticamente el paquete de recursos del servidor al ver una repetición."
 }

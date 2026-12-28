@@ -130,5 +130,8 @@
   "replay.video_resolution": "동영상 해상도",
   "replay.video_saved": "동영상 저장됨",
   "replay.watch": "보기",
-  "replay.your_recording_continues": " · 녹화는 계속됩니다."
+  "replay.your_recording_continues": " · 녹화는 계속됩니다.",
+  "replay.options": "설정",
+  "replay.apply_server_resource_pack": "서버 리소스 팩 적용",
+  "replay.apply_server_resource_pack_help": "리플레이 시청 시 서버의 리소스 팩을 자동으로 불러옵니다."
 }

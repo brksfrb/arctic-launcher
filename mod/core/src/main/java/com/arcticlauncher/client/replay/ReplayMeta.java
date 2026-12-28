@@ -34,6 +34,8 @@ public final class ReplayMeta {
 		public int clipSeconds = 30;
 		/** Camera path keyframes. */
 		public List<Keyframe> keyframes = new ArrayList<Keyframe>();
+		/** Server resource packs pushed during recording. */
+		public List<ServerPack> serverPacks = new ArrayList<ServerPack>();
 
 		void fillDefaults() {
 			if (moments == null) {
@@ -42,9 +44,27 @@ public final class ReplayMeta {
 			if (keyframes == null) {
 				keyframes = new ArrayList<Keyframe>();
 			}
+			if (serverPacks == null) {
+				serverPacks = new ArrayList<ServerPack>();
+			}
 			if (clipSeconds <= 0) {
 				clipSeconds = 30;
 			}
+		}
+	}
+
+	/** One server resource pack pushed while recording. */
+	public static final class ServerPack {
+		public String id;
+		public String url;
+		public String hash;
+
+		public ServerPack() {}
+
+		public ServerPack(String id, String url, String hash) {
+			this.id = id;
+			this.url = url;
+			this.hash = hash;
 		}
 	}
 }

@@ -130,5 +130,8 @@
   "replay.video_resolution": "Разрешение видео",
   "replay.video_saved": "Видео сохранено",
   "replay.watch": "Смотреть",
-  "replay.your_recording_continues": " · Ваша запись продолжается."
+  "replay.your_recording_continues": " · Ваша запись продолжается.",
+  "replay.options": "Настройки",
+  "replay.apply_server_resource_pack": "Применять ресурспак сервера",
+  "replay.apply_server_resource_pack_help": "Автоматически загружает ресурспак сервера при просмотре повтора."
 }

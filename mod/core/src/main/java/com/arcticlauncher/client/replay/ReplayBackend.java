@@ -84,6 +84,12 @@ public interface ReplayBackend {
 	/** Leave the replay (back to the title screen). */
 	void stop();
 
+	/** Apply server resource packs recorded with this replay (silent, best-effort). */
+	default void applyServerPacks(List<ReplayMeta.ServerPack> packs) {}
+
+	/** Remove any server resource packs applied for the replay when leaving. */
+	default void clearServerPacks() {}
+
 	/**
 	 * The recording player at this moment (null: not recorded). {@code swing}:
 	 * it swung its arm since the last call. {@code firstPerson}: the camera is

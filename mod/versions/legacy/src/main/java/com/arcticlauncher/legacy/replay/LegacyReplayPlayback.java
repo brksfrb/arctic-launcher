@@ -567,4 +567,30 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 		MinecraftClient mc = MinecraftClient.getInstance();
 		if (!LiveFrames.capture(mc.width, mc.height, height, sink)) capture(sink);
 	}
+
+	private boolean appliedServerPacks;
+
+	@Override
+	public void applyServerPacks(java.util.List<com.arcticlauncher.client.replay.ReplayMeta.ServerPack> packs) {
+		if (packs == null || packs.isEmpty()) return;
+		//#if MC >= 1.8
+		try {
+			com.arcticlauncher.client.replay.ReplayMeta.ServerPack last = packs.get(packs.size() - 1);
+			if (last != null && last.url != null && (last.url.startsWith("http://") || last.url.startsWith("https://"))) {
+				net.minecraft.client.MinecraftClient.getInstance().getResourcePackLoader()
+						.downloadResourcePack(last.url, last.hash == null ? "" : last.hash);
+				appliedServerPacks = true;
+			}
+		} catch (Exception ignored) {}
+		//#endif
+	}
+
+	@Override
+	public void clearServerPacks() {
+		if (!appliedServerPacks) return;
+		appliedServerPacks = false;
+		//#if MC >= 1.8
+		try { net.minecraft.client.MinecraftClient.getInstance().getResourcePackLoader().clear(); } catch (Exception ignored) {}
+		//#endif
+	}
 }

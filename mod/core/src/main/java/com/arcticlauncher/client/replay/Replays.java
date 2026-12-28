@@ -297,6 +297,10 @@ public final class Replays {
 			Notices.post(Lang.t("replay.cant_open_this_replay"), error);
 			return;
 		}
+		com.arcticlauncher.client.config.ClientConfig cfg = com.arcticlauncher.client.ArcticClient.config();
+		if (cfg != null && cfg.replayServerPacks && data.extras != null && !data.extras.serverPacks.isEmpty()) {
+			backend.applyServerPacks(data.extras.serverPacks);
+		}
 		if (then != null) {
 			then.accept(v);
 		}
@@ -306,6 +310,9 @@ public final class Replays {
 	public static void stopWatching() {
 		ReplayViewer v = viewer;
 		viewer = null;
+		if (backend != null) {
+			backend.clearServerPacks();
+		}
 		if (v != null) {
 			v.end();
 		}
@@ -317,6 +324,7 @@ public final class Replays {
 		viewer = null;
 		if (v != null) {
 			ReplayClock.stop();
+			backend.clearServerPacks();
 			backend.cleanView(false);
 			// Release the unpacked file (Windows can't delete or replace it while open).
 			try { v.data.close(); } catch (IOException ignored) { /* cleared on the next open */ }

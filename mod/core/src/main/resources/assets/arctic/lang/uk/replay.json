@@ -130,5 +130,8 @@
   "replay.video_resolution": "Роздільність відео",
   "replay.video_saved": "Відео збережено",
   "replay.watch": "Дивитися",
-  "replay.your_recording_continues": " · Твій запис триває."
+  "replay.your_recording_continues": " · Твій запис триває.",
+  "replay.options": "Налаштування",
+  "replay.apply_server_resource_pack": "Застосовувати ресурспак сервера",
+  "replay.apply_server_resource_pack_help": "Автоматично завантажує ресурспак сервера під час перегляду повтору."
 }

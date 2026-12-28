@@ -51,6 +51,20 @@ public final class ReplayRecording {
 
 	/** A packet arrived (network thread): write it down. */
 	public static void record(Recorder.Take take, Object protocol, Packet<?> packet) {
+		//#if MC >= 1.20.3
+		if (packet instanceof net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket) {
+			net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket push = (net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket) packet;
+			take.serverPack(push.id() != null ? push.id().toString() : null, push.url(), push.hash());
+		} else if (packet instanceof net.minecraft.network.protocol.common.ClientboundResourcePackPopPacket) {
+			net.minecraft.network.protocol.common.ClientboundResourcePackPopPacket pop = (net.minecraft.network.protocol.common.ClientboundResourcePackPopPacket) packet;
+			take.popServerPack(pop.id().map(java.util.UUID::toString).orElse(null));
+		}
+		//#elif MC >= 1.14
+		if (packet instanceof net.minecraft.network.protocol.game.ClientboundResourcePackPacket) {
+			net.minecraft.network.protocol.game.ClientboundResourcePackPacket rp = (net.minecraft.network.protocol.game.ClientboundResourcePackPacket) packet;
+			take.serverPack(null, rp.getUrl(), rp.getHash());
+		}
+		//#endif
 		// Left out of replays anyway; and writing some (a plugin message, on older
 		// versions) empties them for the game.
 		if (com.arcticlauncher.client.replay.PacketSorter.dropped(ReplayCodec.name(packet))) {

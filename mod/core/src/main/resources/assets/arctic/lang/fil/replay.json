@@ -130,5 +130,8 @@
   "replay.video_resolution": "Resolusyon ng video",
   "replay.video_saved": "Na-save ang video",
   "replay.watch": "Panoorin",
-  "replay.your_recording_continues": " · Nagpapatuloy ang pag-record mo."
+  "replay.your_recording_continues": " · Nagpapatuloy ang pag-record mo.",
+  "replay.options": "Options",
+  "replay.apply_server_resource_pack": "Ilapat ang resource pack ng server",
+  "replay.apply_server_resource_pack_help": "Awtomatikong nilo-load ang resource pack ng server kapag nanonood ng replay."
 }

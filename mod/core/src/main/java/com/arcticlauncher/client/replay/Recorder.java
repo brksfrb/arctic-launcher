@@ -162,6 +162,7 @@ public final class Recorder {
 		private int compactedAt;
 		private int checkedAt = -1;
 		private volatile long manualDiskBytes;
+		private final java.util.List<ReplayMeta.ServerPack> serverPacks = new java.util.ArrayList<ReplayMeta.ServerPack>();
 		private long pending;
 
 		Take(String server, boolean singleplayer, int protocol, String mcVersion) {
@@ -180,6 +181,29 @@ public final class Recorder {
 		}
 		public void name(String name) { if (name != null && !name.isEmpty() && !singleplayer) server = name; }
 		public void self(int id, String name, UUID uuid) { selfId = id; selfName = name; selfUuid = uuid; }
+		/** Note a server resource pack pushed while recording (deduplicated). */
+		public void serverPack(String id, String url, String hash) {
+			if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) return;
+			synchronized (serverPacks) {
+				for (int i = serverPacks.size() - 1; i >= 0; i--) {
+					ReplayMeta.ServerPack p = serverPacks.get(i);
+					if ((id != null && id.equals(p.id)) || url.equals(p.url)) {
+						serverPacks.remove(i);
+					}
+				}
+				serverPacks.add(new ReplayMeta.ServerPack(id, url, hash == null ? "" : hash));
+			}
+		}
+		/** Remove one (or all, when {@code id} is null) recorded server resource packs. */
+		public void popServerPack(String id) {
+			synchronized (serverPacks) {
+				if (id == null || id.isEmpty()) {
+					serverPacks.clear();
+				} else {
+					serverPacks.removeIf(p -> id.equals(p.id));
+				}
+			}
+		}
 
 		/** Taking the same lock for enqueueing controls and packets makes start/stop boundaries exact. */
 		public synchronized void packet(final byte[] data) {
@@ -393,6 +417,7 @@ public final class Recorder {
 				ReplayMeta.Extras extras = new ReplayMeta.Extras();
 				extras.selfName = selfName; extras.selfUuid = selfUuid == null ? null : selfUuid.toString();
 				extras.clipSeconds = clipSeconds.getAsInt(); extras.moments.add(to - from);
+				synchronized (serverPacks) { extras.serverPacks.addAll(serverPacks); }
 				try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(part), BUFFER))) {
 					zip.setLevel(6);
 					// Batch packet headers, entity updates and track fields before ZIP compression.

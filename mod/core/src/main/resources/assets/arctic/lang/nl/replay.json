@@ -130,5 +130,8 @@
   "replay.video_resolution": "Videoresolutie",
   "replay.video_saved": "Video opgeslagen",
   "replay.watch": "Bekijken",
-  "replay.your_recording_continues": " · Je opname gaat door."
+  "replay.your_recording_continues": " · Je opname gaat door.",
+  "replay.options": "Opties",
+  "replay.apply_server_resource_pack": "Server-resourcepack toepassen",
+  "replay.apply_server_resource_pack_help": "Laadt automatisch het resourcepack van de server bij het bekijken van een replay."
 }

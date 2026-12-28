@@ -572,6 +572,8 @@ public final class ClientConfig {
 	/** The whole replay system: instant clips, recordings and gameplay video. Applies from the next world join. */
 	public boolean replayEnabled;
 	public boolean replayVideoEnabled;
+	/** Automatically apply the server resource pack recorded with a replay. */
+	public boolean replayServerPacks = true;
 	public int replayVideoHeight = 720;
 	public int replayVideoFps = 30;
 	/** Saves only the recent rolling window, independently of manual recording. */

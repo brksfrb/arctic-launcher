@@ -578,5 +578,79 @@ public final class ReplayPlayback implements ReplayBackend {
 			Replays.connectionClosed();
 		}
 	}
+
+	private boolean appliedServerPacks;
+
+	@Override
+	public void applyServerPacks(java.util.List<com.arcticlauncher.client.replay.ReplayMeta.ServerPack> packs) {
+		if (packs == null || packs.isEmpty()) return;
+		//#if MC >= 1.20.3
+		try {
+			net.minecraft.client.resources.server.DownloadedPackSource src = Minecraft.getInstance().getDownloadedPackSource();
+			src.allowServerPacks();
+			for (com.arcticlauncher.client.replay.ReplayMeta.ServerPack pack : packs) {
+				if (pack == null || pack.url == null || (!pack.url.startsWith("http://") && !pack.url.startsWith("https://"))) continue;
+				java.util.UUID id;
+				try {
+					id = pack.id != null && !pack.id.isEmpty() ? java.util.UUID.fromString(pack.id)
+							: java.util.UUID.nameUUIDFromBytes(pack.url.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+				} catch (IllegalArgumentException e) {
+					id = java.util.UUID.nameUUIDFromBytes(pack.url.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+				}
+				src.pushPack(id, new java.net.URL(pack.url), pack.hash == null ? "" : pack.hash);
+				appliedServerPacks = true;
+			}
+		} catch (Exception ignored) {}
+		//#elif MC >= 1.19.3
+		try {
+			com.arcticlauncher.client.replay.ReplayMeta.ServerPack last = packs.get(packs.size() - 1);
+			if (last != null && last.url != null && (last.url.startsWith("http://") || last.url.startsWith("https://"))) {
+				Minecraft.getInstance().getDownloadedPackSource().downloadAndSelectResourcePack(
+						new java.net.URL(last.url), last.hash == null ? "" : last.hash, true);
+				appliedServerPacks = true;
+			}
+		} catch (Exception ignored) {}
+		//#elif MC >= 1.19
+		try {
+			com.arcticlauncher.client.replay.ReplayMeta.ServerPack last = packs.get(packs.size() - 1);
+			if (last != null && last.url != null && (last.url.startsWith("http://") || last.url.startsWith("https://"))) {
+				Minecraft.getInstance().getClientPackSource().downloadAndSelectResourcePack(
+						new java.net.URL(last.url), last.hash == null ? "" : last.hash, true);
+				appliedServerPacks = true;
+			}
+		} catch (Exception ignored) {}
+		//#elif MC >= 1.17
+		try {
+			com.arcticlauncher.client.replay.ReplayMeta.ServerPack last = packs.get(packs.size() - 1);
+			if (last != null && last.url != null && (last.url.startsWith("http://") || last.url.startsWith("https://"))) {
+				Minecraft.getInstance().getClientPackSource().downloadAndSelectResourcePack(
+						last.url, last.hash == null ? "" : last.hash, true);
+				appliedServerPacks = true;
+			}
+		} catch (Exception ignored) {}
+		//#elif MC >= 1.14
+		try {
+			com.arcticlauncher.client.replay.ReplayMeta.ServerPack last = packs.get(packs.size() - 1);
+			if (last != null && last.url != null && (last.url.startsWith("http://") || last.url.startsWith("https://"))) {
+				Minecraft.getInstance().getClientPackSource().downloadAndSelectResourcePack(
+						last.url, last.hash == null ? "" : last.hash);
+				appliedServerPacks = true;
+			}
+		} catch (Exception ignored) {}
+		//#endif
+	}
+
+	@Override
+	public void clearServerPacks() {
+		if (!appliedServerPacks) return;
+		appliedServerPacks = false;
+		//#if MC >= 1.20.3
+		try { Minecraft.getInstance().getDownloadedPackSource().popAll(); } catch (Exception ignored) {}
+		//#elif MC >= 1.19.3
+		try { Minecraft.getInstance().getDownloadedPackSource().clearServerPack(); } catch (Exception ignored) {}
+		//#elif MC >= 1.14
+		try { Minecraft.getInstance().getClientPackSource().clearServerPack(); } catch (Exception ignored) {}
+		//#endif
+	}
 }
 //#endif

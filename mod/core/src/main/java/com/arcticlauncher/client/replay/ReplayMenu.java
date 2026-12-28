@@ -106,6 +106,7 @@ public final class ReplayMenu extends Page {
 		row.add(Lang.t("replay.export_path"), 66, () -> exportPath()).enabled(v.canPlayPath());
 		row.add(Lang.t("replay.export_clip"), 62, () -> exportClip()).enabled(!v.moments().isEmpty() || v.duration() > 0);
 		row.gap();
+		row.add(Lang.t("replay.options"), 46, () -> ArcticClient.platform().action(com.arcticlauncher.client.MenuAction.OPTIONS));
 		row.add(Lang.t("replay.leave_2"), 44, () -> {
 			close();
 			Replays.stopWatching();

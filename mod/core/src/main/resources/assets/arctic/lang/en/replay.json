@@ -130,5 +130,8 @@
   "replay.video_resolution": "Video resolution",
   "replay.video_saved": "Video saved",
   "replay.watch": "Watch",
-  "replay.your_recording_continues": " · Your recording continues."
+  "replay.your_recording_continues": " · Your recording continues.",
+  "replay.options": "Options",
+  "replay.apply_server_resource_pack": "Apply server resource pack",
+  "replay.apply_server_resource_pack_help": "Automatically loads the server's resource pack when watching a replay."
 }

@@ -58,6 +58,7 @@ final class ReplaysTab implements MenuTab {
 		f.key(Lang.t("replay.start_stop_recording"), Lang.t("replay.begins_now_saves_when_stopped_or_when_you"), Form.key(() -> c.replayRecordKey, k -> c.replayRecordKey = k));
 		if (c.replayKey.equals(c.replayRecordKey)) f.note(Lang.t("replay.choose_different_keys_for_the_two_actions"));
 		f.stepper(Lang.t("replay.clip_length"), () -> c.clipSeconds, v -> c.clipSeconds = (int) v, MIN_CLIP, MAX_CLIP, CLIP_STEP, "%.0fs");
+		f.toggle(Lang.t("replay.apply_server_resource_pack"), Lang.t("replay.apply_server_resource_pack_help"), () -> c.replayServerPacks, on -> c.replayServerPacks = on);
 		f.note(Replays.recordingStatus());
 		if (ArcticClient.platform().inWorld()) {
 			int row = f.row(24);

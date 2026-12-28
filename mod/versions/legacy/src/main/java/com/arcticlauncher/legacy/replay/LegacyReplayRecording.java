@@ -83,6 +83,12 @@ public final class LegacyReplayRecording {
 	/** A packet arrived (network thread). */
 	@SuppressWarnings("rawtypes")
 	public static void record(Recorder.Take take, Packet packet) {
+		//#if MC >= 1.8
+		if (packet instanceof net.minecraft.network.packet.s2c.play.ResourcePackSendS2CPacket) {
+			net.minecraft.network.packet.s2c.play.ResourcePackSendS2CPacket rp = (net.minecraft.network.packet.s2c.play.ResourcePackSendS2CPacket) packet;
+			take.serverPack(null, rp.getURL(), rp.getHash());
+		}
+		//#endif
 		byte[] bytes = LegacyReplayCodec.encode(packet);
 		if (bytes != null) {
 			SNAPSHOT.live(take, bytes, take::packet);
