@@ -1123,5 +1123,7 @@
   "mods.mention_sound_orb": "Orb",
   "mods.mention_sound_high": "High",
   "mods.mention_sound_soft": "Soft",
-  "mods.mention_volume": "Mention volume"
+  "mods.mention_volume": "Mention volume",
+  "mods.skins_capes_badges_and_emotes": "Skins, capes, badges, cosmetics, and emotes",
+  "mods.friends_party_and_voice_chat": "Friends, chat, and voice"
 }

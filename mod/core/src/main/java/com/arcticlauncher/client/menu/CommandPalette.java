@@ -77,11 +77,17 @@ public final class CommandPalette extends Page {
 					MenuCustomizer::ask));
 		}
 		all.add(new Entry(Lang.t("mods.mods"), Lang.t("mods.action"), Lang.t("mods.all_arctic_mods"), "menu", Menus::mods)); // i18n-ignore
+		all.add(new Entry(Lang.t("mods.cosmetics"), Lang.t("mods.action"), Lang.t("mods.skins_capes_badges_and_emotes"),
+				"cosmetics cosmetic wardrobe skin skins cape capes cloak wings halo hat aura rune emote emotes badge badges", // i18n-ignore: search keywords
+				() -> Menus.open(MenuFrame.COSMETICS)));
+		all.add(new Entry(Lang.t("mods.social"), Lang.t("mods.action"), Lang.t("mods.friends_party_and_voice_chat"),
+				"social friends friend chat party voice", // i18n-ignore: search keywords
+				() -> Menus.open(MenuFrame.SOCIAL)));
 		all.add(new Entry(Lang.t("mods.accounts"), Lang.t("mods.action"), Lang.t("mods.switch_accounts_or_use_a_proxy"),
 				"accounts account switch login microsoft offline profile", // i18n-ignore: search keywords
 				() -> Menus.open(MenuFrame.ACCOUNTS)));
 		all.add(new Entry(Lang.t("mods.settings"), Lang.t("mods.action"), Lang.t("mods.settings_hint"),
-				"settings client menu style theme font fancy tile size layout menu key controls command palette menu editor", // i18n-ignore: search keywords
+				"settings client menu style hud style theme font fancy tile size layout menu key controls command palette menu editor", // i18n-ignore: search keywords
 				() -> ArcticClient.platform().openPage(Menus.settingsPage(null))));
 		for (final com.arcticlauncher.client.servers.QuickJoin.Mode mode : com.arcticlauncher.client.servers.QuickJoin.all(ArcticClient.platform())) {
 			all.add(new Entry(mode.label, Lang.t("mods.quick_join"), mode.network + " - " + mode.command, "play game mode join " + mode.network, // i18n-ignore: search keywords
