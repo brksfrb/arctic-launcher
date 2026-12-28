@@ -197,7 +197,7 @@
   "play.show_server_in_discord_status": "Sunucuyu Discord durumunda göster",
   "play.show_what_youre_playing_on_discord": "Ne oynadığını Discord'da göster",
   "play.sign_in_failed": "Oturum açılamadı",
-  "play.sign_in_with_the_microsoft_account_that_owns": "Minecraft'ın sahibi olan Microsoft hesabıyla oturum aç.",
+  "play.sign_in_with_the_microsoft_account_that_owns": "Minecraft: Java Edition'ın sahibi olan bir Microsoft hesabı gerekir.",
   "play.sign_in_with_your_browser_recommended": "Tarayıcınla oturum aç. Önerilen.",
   "play.signed_in_as": "{name} olarak oturum açıldı",
   "play.singleplayer_and_offline_mode_servers": "Tek oyunculu ve çevrimdışı mod sunucuları.",

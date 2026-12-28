@@ -197,7 +197,7 @@
   "play.show_server_in_discord_status": "Show server in Discord status",
   "play.show_what_youre_playing_on_discord": "Show what you're playing on Discord",
   "play.sign_in_failed": "Sign-in failed",
-  "play.sign_in_with_the_microsoft_account_that_owns": "Sign in with the Microsoft account that owns Minecraft.",
+  "play.sign_in_with_the_microsoft_account_that_owns": "Requires a Microsoft account that owns Minecraft: Java Edition.",
   "play.sign_in_with_your_browser_recommended": "Sign in with your browser. Recommended.",
   "play.signed_in_as": "Signed in as {name}",
   "play.singleplayer_and_offline_mode_servers": "Singleplayer and offline-mode servers.",

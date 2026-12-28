@@ -197,7 +197,7 @@
   "play.show_server_in_discord_status": "在 Discord 状态中显示服务器",
   "play.show_what_youre_playing_on_discord": "在 Discord 上显示你正在玩什么",
   "play.sign_in_failed": "登录失败",
-  "play.sign_in_with_the_microsoft_account_that_owns": "使用拥有 Minecraft 的 Microsoft 账户登录。",
+  "play.sign_in_with_the_microsoft_account_that_owns": "需要拥有 Minecraft: Java 版的 Microsoft 账户。",
   "play.sign_in_with_your_browser_recommended": "通过浏览器登录。推荐。",
   "play.signed_in_as": "已登录为 {name}",
   "play.singleplayer_and_offline_mode_servers": "单人游戏和离线模式服务器。",
