@@ -59,13 +59,24 @@ fn main() {
     code.push_str("];\n");
     // Names this pack: an instance's jar stamped with it is already current.
     writeln!(code, "const PACK_ID: u64 = {};", fnv1a(&pack_bytes)).unwrap();
-    match pack_path.canonicalize() {
-        Ok(path) => writeln!(
+    use sha2::Digest as _;
+    let pack_sha256 = if pack_bytes.is_empty() {
+        String::new()
+    } else {
+        hex::encode(sha2::Sha256::digest(&pack_bytes))
+    };
+    writeln!(code, "const PACK_SHA256: &str = {pack_sha256:?};").unwrap();
+    writeln!(code, "const PACK_SIZE: u64 = {};", pack_bytes.len()).unwrap();
+    // Release builds download arctic-client.pack on demand (shrinking the launcher by ~11.5 MB).
+    // Debug/test builds (or ARCTIC_EMBED_PACK=1) embed it so unit tests work offline.
+    let embed = !release || std::env::var("ARCTIC_EMBED_PACK").as_deref() == Ok("1");
+    match (embed, pack_path.canonicalize()) {
+        (true, Ok(path)) => writeln!(
             code,
             "const PACK: &[u8] = include_bytes!({:?});",
             path.display().to_string()
         ),
-        Err(_) => writeln!(code, "const PACK: &[u8] = &[];"),
+        _ => writeln!(code, "const PACK: &[u8] = &[];"),
     }
     .unwrap();
     let out = Path::new(&std::env::var("OUT_DIR").unwrap()).join("arctic_jars.rs");

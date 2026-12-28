@@ -124,6 +124,8 @@ pub(super) fn to_update_info(
         asset_url,
         asset_size: build.size,
         sha256,
+        patch_url: None,
+        patch_size: 0,
         internal: true,
     })
 }
@@ -222,6 +224,8 @@ mod tests {
             asset_url: "https://example/asset".into(),
             asset_size: 1,
             sha256: SHA.to_lowercase(),
+            patch_url: None,
+            patch_size: 0,
             internal: false,
         }
     }

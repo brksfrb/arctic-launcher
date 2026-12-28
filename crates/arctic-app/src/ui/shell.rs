@@ -353,6 +353,8 @@ mod tests {
             asset_url: String::new(),
             asset_size: 0,
             sha256: String::new(),
+            patch_url: None,
+            patch_size: 0,
             internal: false,
         }
     }

@@ -36,8 +36,7 @@ fn forge_build_for(game_version: &str) -> Option<&'static str> {
 /// True if the mod exists for this Minecraft version on Forge (and the bundled pack has it).
 pub fn supports_forge(game_version: &str) -> bool {
     forge_build_for(game_version)
-        .zip(pack())
-        .is_some_and(|(build, pack)| pack.jars.contains_key(build))
+        .is_some_and(|build| BUNDLED_ENTRY_COUNTS.iter().any(|(b, _)| *b == build))
 }
 
 /// Mixin 0.8 needs ASM 5.2 on Forge 1.8.9. Change the launch profile in memory
@@ -149,18 +148,87 @@ impl Pack {
     }
 }
 
-/// The embedded pack, unpacked on first use.
-fn bundled_pack() -> Option<&'static Pack> {
-    static PACKED: OnceLock<Option<Pack>> = OnceLock::new();
-    PACKED
-        .get_or_init(|| {
-            let pack = Pack::unpack(PACK);
-            if pack.is_none() && !PACK.is_empty() {
-                log::error!("the bundled Arctic Client is damaged");
+static DOWNLOADED_PACK: OnceLock<std::path::PathBuf> = OnceLock::new();
+static RUNTIME_PACK: OnceLock<Pack> = OnceLock::new();
+
+/// Ensure `arctic-client.pack` is available locally (downloading once on demand in release builds
+/// when not embedded, cached by SHA-256 so subsequent and offline launches are instant).
+pub fn ensure_pack(dirs: &crate::storage::DataDirs, progress: crate::Progress) -> Result<()> {
+    if !PACK.is_empty() || option_env!("ARCTIC_DEV_PACK").is_some() || PACK_SHA256.is_empty() {
+        return Ok(());
+    }
+    if DOWNLOADED_PACK.get().is_some() {
+        return Ok(());
+    }
+    let cache_dir = dirs.cache().join("mod-pack");
+    fs::create_dir_all(&cache_dir).at(&cache_dir)?;
+    let dest = cache_dir.join(format!("{PACK_SHA256}.pack"));
+    let already_ok = dest.exists()
+        && fs::metadata(&dest).is_ok_and(|m| m.len() == PACK_SIZE)
+        && fs::read(&dest).is_ok_and(|b| hex::encode(Sha256::digest(&b)) == PACK_SHA256);
+    if !already_ok {
+        let _ = fs::remove_file(&dest);
+        let part = cache_dir.join(format!("{PACK_SHA256}.part-{}", std::process::id()));
+        let _ = fs::remove_file(&part);
+        let url = format!(
+            "https://github.com/brksfrb/arctic-launcher/releases/download/v{}/arctic-client.pack",
+            env!("CARGO_PKG_VERSION")
+        );
+        let res = crate::update::download_file_verified(
+            &url,
+            PACK_SIZE,
+            PACK_SHA256,
+            &part,
+            "Downloading Arctic Client",
+            progress,
+        );
+        if let Err(e) = res {
+            let _ = fs::remove_file(&part);
+            return Err(e);
+        }
+        fs::rename(&part, &dest).at(&dest)?;
+        if let Ok(entries) = fs::read_dir(&cache_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p != dest {
+                    let _ = fs::remove_file(p);
+                }
             }
-            pack
-        })
-        .as_ref()
+        }
+    }
+    let _ = DOWNLOADED_PACK.set(dest);
+    Ok(())
+}
+
+/// The embedded or on-demand downloaded pack, unpacked on first use.
+fn bundled_pack() -> Option<&'static Pack> {
+    if let Some(p) = RUNTIME_PACK.get() {
+        return Some(p);
+    }
+    if !PACK.is_empty() {
+        match Pack::unpack(PACK) {
+            Some(p) => {
+                let _ = RUNTIME_PACK.set(p);
+                return RUNTIME_PACK.get();
+            }
+            None => {
+                log::error!("the bundled Arctic Client is damaged");
+                return None;
+            }
+        }
+    }
+    let path = DOWNLOADED_PACK.get()?;
+    let bytes = fs::read(path).ok()?;
+    match Pack::unpack(&bytes) {
+        Some(p) => {
+            let _ = RUNTIME_PACK.set(p);
+            RUNTIME_PACK.get()
+        }
+        None => {
+            log::error!("downloaded Arctic Client pack at {} is damaged", path.display());
+            None
+        }
+    }
 }
 
 fn pack() -> Option<&'static Pack> {

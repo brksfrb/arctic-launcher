@@ -381,6 +381,34 @@ jobs:
             ! cmp -s "$f" "dist/$(basename "$f")" || { echo "$f is not signed"; exit 1; }
             cp "$f" "dist/$(basename "$f")"
           done
+          # Publish arctic-client.pack as a release asset for on-demand mod downloads.
+          cp mod/dist/arctic-client.pack dist/arctic-client.pack
+          # Generate tiny binary delta patches from the previous release on the same channel.
+          prev_tag=""
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            prev_tag=$(gh release list --limit 20 --json tagName,isPrerelease -q ".[] | select(.tagName != \"$GITHUB_REF_NAME\") | .tagName" | head -n 1 || true)
+          else
+            prev_tag=$(gh release list --limit 20 --json tagName,isPrerelease -q ".[] | select(.isPrerelease == false and .tagName != \"$GITHUB_REF_NAME\") | .tagName" | head -n 1 || true)
+          fi
+          if [ -n "$prev_tag" ]; then
+            echo "Generating delta patches from $prev_tag"
+            mkdir -p "$RUNNER_TEMP/prev"
+            for asset in arctic-launcher-windows-x64.exe arctic-launcher-linux-x64; do
+              if [ -f "dist/$asset" ] && gh release download "$prev_tag" -p "$asset" -D "$RUNNER_TEMP/prev" 2>/dev/null; then
+                patch_file="dist/${asset}.from-${prev_tag}.patch"
+                if python3 scripts/make_delta.py "$RUNNER_TEMP/prev/$asset" "dist/$asset" "$patch_file"; then
+                  orig_sz=$(stat -c%s "dist/$asset")
+                  patch_sz=$(stat -c%s "$patch_file")
+                  if [ "$patch_sz" -ge $(( orig_sz * 60 / 100 )) ]; then
+                    echo "Dropping oversized patch $patch_file ($patch_sz >= 60% of $orig_sz)"
+                    rm -f "$patch_file"
+                  fi
+                else
+                  rm -f "$patch_file"
+                fi
+              fi
+            done
+          fi
           (cd dist && sha256sum -- *) > SHA256SUMS.txt
           mv SHA256SUMS.txt dist/
           mv "$RUNNER_TEMP/unsigned.sums" dist/SHA256SUMS-unsigned.txt

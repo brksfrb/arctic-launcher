@@ -886,6 +886,9 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                 timer.step("loader profile");
                 if kind == loaders::LoaderKind::Forge {
                     // Forge instances: the Arctic Client's Forge build, where there is one (1.8.9).
+                    if req.instance.arctic_mod && arctic_mod::supports_forge(&vanilla.id) {
+                        arctic_mod::ensure_pack(req.dirs, progress)?;
+                    }
                     arctic_mod::sync_forge(
                         &game_dir.join("mods"),
                         &vanilla.id,
@@ -1158,6 +1161,9 @@ impl LoaderSide<'_> {
         // The built-in Arctic instance runs no mods of the player's: they stay, set aside.
         if req.instance.is_default() {
             crate::mods::builtin::disable_user_mods(game_dir)?;
+        }
+        if req.instance.arctic_mod && fits && arctic_mod::supports(&vanilla.id) {
+            arctic_mod::ensure_pack(dirs, progress)?;
         }
         arctic_mod::sync_cached(
             &game_dir.join("mods"),

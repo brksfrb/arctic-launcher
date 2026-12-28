@@ -28,6 +28,7 @@ use crate::net::{agent, body_timeout, releases};
 use crate::storage::DataDirs;
 use crate::{APP_VERSION, Error, Progress, ProgressInfo, Result};
 
+pub(crate) mod delta;
 pub mod internal;
 pub mod notes;
 
@@ -169,6 +170,9 @@ pub struct UpdateInfo {
     pub asset_size: u64,
     /// Lowercase hex SHA-256 of the asset.
     pub sha256: String,
+    /// Optional binary delta patch URL (`.from-v<current>.patch`) for tiny updates.
+    pub patch_url: Option<String>,
+    pub patch_size: u64,
     /// An internal test build (from the Arctic server, not GitHub); no release page.
     pub internal: bool,
 }
@@ -295,6 +299,8 @@ fn pick_update(
             asset_url: String::new(),
             asset_size: 0,
             sha256: String::new(),
+            patch_url: None,
+            patch_size: 0,
             internal: false,
         });
     };
@@ -303,6 +309,8 @@ fn pick_update(
         .as_deref()?
         .strip_prefix("sha256:")?
         .to_lowercase();
+    let patch_name = format!("{asset_name}.from-v{current}.patch");
+    let patch = release.assets.iter().find(|a| a.name == patch_name);
     Some(UpdateInfo {
         required: is_required(&notes, current),
         version,
@@ -311,6 +319,8 @@ fn pick_update(
         asset_url: asset.browser_download_url.clone(),
         asset_size: asset.size,
         sha256,
+        patch_url: patch.map(|a| a.browser_download_url.clone()),
+        patch_size: patch.map_or(0, |a| a.size),
         internal: false,
     })
 }
@@ -346,15 +356,285 @@ fn staging_path(dir: &Path, version: &semver::Version) -> PathBuf {
 /// Download into `path`, then swap it in. The file's extension doesn't matter to self-replace: it
 /// copies the source next to the running exe and renames that copy over the exe.
 fn stage_and_install(path: &Path, info: &UpdateInfo, progress: Progress) -> Result<()> {
+    let patched = match info.patch_url.as_deref() {
+        Some(url) => match try_apply_delta(url, info.patch_size, path, info, progress) {
+            Ok(()) => true,
+            Err(e) => {
+                log::warn!("delta update failed ({e}), falling back to full download");
+                let _ = fs::remove_file(path);
+                false
+            }
+        },
+        None => false,
+    };
+    if !patched {
+        download_file_verified(
+            &info.asset_url,
+            info.asset_size,
+            &info.sha256,
+            path,
+            "Downloading update",
+            progress,
+        )
+        .map_err(|e| permission_hint(e, info))?;
+    }
+    self_replace::self_replace(path).map_err(|e| install_error(e, info))
+}
+
+fn try_apply_delta(
+    patch_url: &str,
+    patch_size: u64,
+    dest: &Path,
+    info: &UpdateInfo,
+    progress: Progress,
+) -> Result<()> {
+    let current_exe = launcher_exe().map_err(|e| Error::Other(e.to_string()))?;
+    let old_bytes = fs::read(&current_exe).at(&current_exe)?;
     let mut resp = agent()
-        .get(&info.asset_url)
+        .get(patch_url)
         .config()
-        .timeout_recv_body(Some(body_timeout(Some(info.asset_size))))
+        .timeout_recv_body(Some(body_timeout(Some(patch_size.max(1024 * 1024)))))
         .build()
         .call()?;
-    save_verified(&mut resp.body_mut().as_reader(), path, info, progress)
-        .map_err(|e| permission_hint(e, info))?;
-    self_replace::self_replace(path).map_err(|e| install_error(e, info))
+    let mut reader = resp.body_mut().as_reader();
+    let mut patch_bytes = Vec::with_capacity(patch_size as usize);
+    let mut buf = vec![0u8; CHUNK];
+    let mut last_tick = std::time::Instant::now() - Duration::from_millis(100);
+    loop {
+        let n = reader.read(&mut buf).at(dest)?;
+        if n == 0 {
+            break;
+        }
+        patch_bytes.extend_from_slice(&buf[..n]);
+        if last_tick.elapsed() >= Duration::from_millis(60) {
+            last_tick = std::time::Instant::now();
+            progress(ProgressInfo {
+                stage: "Downloading delta update",
+                done: 0,
+                total: 1,
+                bytes_done: patch_bytes.len() as u64,
+                bytes_total: patch_size,
+            });
+        }
+    }
+    progress(ProgressInfo {
+        stage: "Applying update patch",
+        done: 0,
+        total: 1,
+        bytes_done: patch_bytes.len() as u64,
+        bytes_total: patch_size,
+    });
+    let new_bytes = delta::apply(&old_bytes, &patch_bytes)
+        .map_err(|e| Error::Other(format!("delta patch apply: {e}")))?;
+    let actual = hex::encode(Sha256::digest(&new_bytes));
+    if actual != info.sha256 {
+        return Err(Error::Checksum(PLATFORM_ASSET.into()));
+    }
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dest)
+        .at(dest)?;
+    std::io::Write::write_all(&mut file, &new_bytes).at(dest)?;
+    Ok(())
+}
+
+/// Download a file (using 4 parallel HTTP Range streams when >= 4 MiB and supported, otherwise
+/// buffered single stream), verify its SHA-256, and write atomically to `path`.
+pub(crate) fn download_file_verified(
+    url: &str,
+    total_size: u64,
+    expected_sha256: &str,
+    path: &Path,
+    stage: &'static str,
+    progress: Progress,
+) -> Result<()> {
+    const PARALLEL_MIN: u64 = 4 * 1024 * 1024;
+    const STREAMS: u64 = 4;
+
+    if total_size >= PARALLEL_MIN {
+        if let Ok(()) = download_parallel(url, total_size, expected_sha256, path, stage, STREAMS, progress) {
+            return Ok(());
+        }
+        let _ = fs::remove_file(path);
+    }
+
+    let mut resp = agent()
+        .get(url)
+        .config()
+        .timeout_recv_body(Some(body_timeout(Some(total_size))))
+        .build()
+        .call()?;
+    let mut file = std::io::BufWriter::with_capacity(
+        256 * 1024,
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .at(path)?,
+    );
+    let mut reader = resp.body_mut().as_reader();
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut done = 0u64;
+    let mut last_tick = std::time::Instant::now() - Duration::from_millis(100);
+    loop {
+        let n = reader.read(&mut buf).at(path)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        file.write_all(&buf[..n]).at(path)?;
+        done += n as u64;
+        if last_tick.elapsed() >= Duration::from_millis(60) {
+            last_tick = std::time::Instant::now();
+            progress(ProgressInfo {
+                stage,
+                done: 0,
+                total: 1,
+                bytes_done: done,
+                bytes_total: total_size,
+            });
+        }
+    }
+    file.flush().at(path)?;
+    drop(file);
+    progress(ProgressInfo {
+        stage,
+        done: 1,
+        total: 1,
+        bytes_done: done,
+        bytes_total: total_size,
+    });
+    if !expected_sha256.is_empty() && hex::encode(hasher.finalize()) != expected_sha256 {
+        let _ = fs::remove_file(path);
+        return Err(Error::Checksum(
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("download")
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+fn download_parallel(
+    url: &str,
+    total_size: u64,
+    expected_sha256: &str,
+    path: &Path,
+    stage: &'static str,
+    streams: u64,
+    progress: Progress,
+) -> Result<()> {
+    let chunk = total_size.div_ceil(streams);
+    let done = std::sync::Arc::new(AtomicU64::new(0));
+    let last_ms = std::sync::Arc::new(AtomicU64::new(0));
+    let start_instant = std::time::Instant::now();
+    let mut ranges = Vec::new();
+    let mut off = 0u64;
+    while off < total_size {
+        let end = (off + chunk - 1).min(total_size - 1);
+        ranges.push((off, end));
+        off = end + 1;
+    }
+
+    let parts: std::result::Result<Vec<Vec<u8>>, Error> = std::thread::scope(|s| {
+        let handles: Vec<_> = ranges
+            .into_iter()
+            .map(|(lo, hi)| {
+                let done = done.clone();
+                let last_ms = last_ms.clone();
+                s.spawn(move || -> Result<Vec<u8>> {
+                    let expected = (hi - lo + 1) as usize;
+                    let mut resp = agent()
+                        .get(url)
+                        .header("Range", &format!("bytes={lo}-{hi}"))
+                        .config()
+                        .timeout_recv_body(Some(body_timeout(Some(expected as u64))))
+                        .build()
+                        .call()?;
+                    if resp.status().as_u16() != 206 {
+                        return Err(Error::Other("server did not honor Range request".into()));
+                    }
+                    let mut reader = resp.body_mut().as_reader();
+                    let mut out = Vec::with_capacity(expected);
+                    let mut buf = vec![0u8; 128 * 1024];
+                    loop {
+                        let n = reader.read(&mut buf).map_err(|e| Error::Other(e.to_string()))?;
+                        if n == 0 {
+                            break;
+                        }
+                        out.extend_from_slice(&buf[..n]);
+                        let total_done = done.fetch_add(n as u64, Ordering::Relaxed) + n as u64;
+                        let now_ms = start_instant.elapsed().as_millis() as u64;
+                        let prev = last_ms.load(Ordering::Relaxed);
+                        if now_ms.saturating_sub(prev) >= 60
+                            && last_ms
+                                .compare_exchange(prev, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+                                .is_ok()
+                        {
+                            progress(ProgressInfo {
+                                stage,
+                                done: 0,
+                                total: 1,
+                                bytes_done: total_done,
+                                bytes_total: total_size,
+                            });
+                        }
+                    }
+                    if out.len() != expected {
+                        return Err(Error::Other(format!(
+                            "short range read: {} != {expected}",
+                            out.len()
+                        )));
+                    }
+                    Ok(out)
+                })
+            })
+            .collect();
+        let mut results = Vec::with_capacity(handles.len());
+        for h in handles {
+            results.push(
+                h.join()
+                    .map_err(|_| Error::Other("download worker panicked".into()))??,
+            );
+        }
+        Ok(results)
+    });
+    let parts = parts?;
+    let mut file = std::io::BufWriter::with_capacity(
+        256 * 1024,
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .at(path)?,
+    );
+    let mut hasher = Sha256::new();
+    for part in &parts {
+        hasher.update(part);
+        file.write_all(part).at(path)?;
+    }
+    file.flush().at(path)?;
+    drop(file);
+    progress(ProgressInfo {
+        stage,
+        done: 1,
+        total: 1,
+        bytes_done: total_size,
+        bytes_total: total_size,
+    });
+    if !expected_sha256.is_empty() && hex::encode(hasher.finalize()) != expected_sha256 {
+        let _ = fs::remove_file(path);
+        return Err(Error::Checksum(
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("download")
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Run `stage` (which writes `path`), then remove `path` whatever the outcome. The result of
@@ -513,13 +793,14 @@ fn download_appimage(
     staged: &Path,
     progress: Progress,
 ) -> Result<()> {
-    let mut resp = agent()
-        .get(&info.asset_url)
-        .config()
-        .timeout_recv_body(Some(body_timeout(Some(info.asset_size))))
-        .build()
-        .call()?;
-    save_verified(&mut resp.body_mut().as_reader(), staged, info, progress)?;
+    download_file_verified(
+        &info.asset_url,
+        info.asset_size,
+        &info.sha256,
+        staged,
+        "Downloading update",
+        progress,
+    )?;
     #[cfg(not(unix))]
     let _ = appimage;
     #[cfg(unix)]
@@ -535,6 +816,7 @@ fn download_appimage(
 
 /// Write the download to `path`, hashing it on the way; a SHA-256 other than `info.sha256` deletes
 /// the file and fails.
+#[cfg(test)]
 fn save_verified(
     reader: &mut impl Read,
     path: &Path,
@@ -795,6 +1077,8 @@ mod tests {
             asset_url: String::new(),
             asset_size: data.len() as u64,
             sha256: hex::encode(Sha256::digest(b"something else")),
+            patch_url: None,
+            patch_size: 0,
             internal: true,
         };
         let progress: &(dyn Fn(ProgressInfo) + Sync) = &|_| {};
@@ -815,6 +1099,8 @@ mod tests {
             asset_url: String::new(),
             asset_size: data.len() as u64,
             sha256: hex::encode(Sha256::digest(sha_of)),
+            patch_url: None,
+            patch_size: 0,
             internal: false,
         }
     }
