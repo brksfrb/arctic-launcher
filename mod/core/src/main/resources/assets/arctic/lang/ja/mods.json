@@ -1125,5 +1125,9 @@
   "mods.mention_sound_soft": "Soft",
   "mods.mention_volume": "Mention volume",
   "mods.skins_capes_badges_and_emotes": "Skins, capes, badges, cosmetics, and emotes",
-  "mods.friends_party_and_voice_chat": "Friends, chat, and voice"
+  "mods.friends_party_and_voice_chat": "Friends, chat, and voice",
+  "mods.item_scale": "アイテムサイズ",
+  "mods.item_scale_help": "ドロップしたアイテムの大きさ（0.5x〜3x）を変更して見つけやすくします。",
+  "mods.custom_items": "カスタム指定",
+  "mods.item_scale_custom_note": "カンマ区切りで item=倍率 を指定（例: netherite=2.5, diamond=1.8）。"
 }

@@ -1104,6 +1104,16 @@ final class ModCatalog {
 		out.add(new Mod("items2d", "2D Items", Lang.t("mods.dropped_items_are_flat_sprites_that_always"), "items", Category.VISUAL,
 				"items 2d flat sprite drops dropped")
 				.toggle(() -> c.items2d, on -> c.items2d = on));
+		out.add(new Mod("itemscale", Lang.t("mods.item_scale"), Lang.t("mods.item_scale_help"), "items", Category.VISUAL,
+				"item scale size dropped drops loot big small netherite armor")
+				.toggle(() -> c.itemScale, on -> c.itemScale = on)
+				.settings((host, f) -> {
+					f.section(Lang.t("mods.size"));
+					f.slider(Lang.t("mods.scale"), () -> c.itemScaleFactor, v -> c.itemScaleFactor = v, 0.5, 3.0, 0.05, "%.2fx");
+					chatField(f, Lang.t("mods.custom_items"), "netherite=2.5, totem_of_undying=2.0",
+							() -> c.itemScaleCustom, v -> c.itemScaleCustom = v);
+					f.note(Lang.t("mods.item_scale_custom_note"));
+				}));
 		out.add(new Mod("teamview", Lang.t("mods.team_view"), Lang.t("mods.players_on_your_scoreboard_team_are_outlined"), "players", Category.SOCIAL,
 				"team teammates outline glow esp bedwars through walls")
 				.toggle(() -> c.teamView, on -> c.teamView = on));

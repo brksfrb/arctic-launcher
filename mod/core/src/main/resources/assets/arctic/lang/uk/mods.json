@@ -1125,5 +1125,9 @@
   "mods.mention_sound_soft": "Soft",
   "mods.mention_volume": "Mention volume",
   "mods.skins_capes_badges_and_emotes": "Skins, capes, badges, cosmetics, and emotes",
-  "mods.friends_party_and_voice_chat": "Friends, chat, and voice"
+  "mods.friends_party_and_voice_chat": "Friends, chat, and voice",
+  "mods.item_scale": "Розмір предметів",
+  "mods.item_scale_help": "Змінює розмір викинутих предметів (0.5x–3x), щоб цінний лут було краще видно.",
+  "mods.custom_items": "Свої предмети",
+  "mods.item_scale_custom_note": "Правила предмет=розмір через кому (напр. netherite=2.5, diamond=1.8)."
 }

@@ -58,6 +58,8 @@ abstract class ItemPhysicsOldMixin {
 	/** How far it's lifted onto the top of thin snow (which has no height to stand on). */
 	@Unique
 	private static float arctic$lift;
+	@Unique
+	private static float arctic$scale = 1f;
 
 	@Inject(method = "setupBobbingItem", at = @At("HEAD"))
 	private void arctic$start(ItemEntity item, double x, double y, double z, float tickDelta, BakedModel model,
@@ -68,6 +70,7 @@ abstract class ItemPhysicsOldMixin {
 		arctic$item = on && !com.arcticlauncher.client.items.HeldItem.held((ItemPhysicsState.Motion) item,
 				item.onGround, item.isNoGravity(), item.y, System.nanoTime()) ? item : null;
 		arctic$tickDelta = tickDelta;
+		arctic$scale = com.arcticlauncher.client.items.ItemScale.scaleFor(config, item.getItem().isEmpty() ? null : net.minecraft.core.Registry.ITEM.getKey(item.getItem().getItem()).toString());
 		arctic$flat = !model.isGui3d();
 		if (arctic$item != null) {
 			arctic$tilt = arctic$moveTilt((ItemPhysicsState.Motion) item, !item.onGround, arctic$flat);
@@ -132,19 +135,29 @@ abstract class ItemPhysicsOldMixin {
 	@WrapOperation(method = "setupBobbingItem",
 			at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/GlStateManager;rotatef(FFFF)V", ordinal = 0))
 	private void arctic$angle(float angle, float axisX, float axisY, float axisZ, Operation<Void> original) {
+		float scale = arctic$scale;
 		ItemEntity item = arctic$item;
 		if (item == null) {
 			ClientConfig c = ArcticClient.config();
 			if (c != null && c.items2d) {
 				// 2D Items: a flat sprite that faces you.
 				original.call((float) Math.toDegrees(com.arcticlauncher.mod.Compat.faceCamera()), 0F, 1F, 0F);
+				if (scale != 1F) {
+					GlStateManager.scalef(scale, scale, scale);
+				}
 				GlStateManager.scalef(1F, 1F, 0.01F);
 				return;
 			}
 			original.call(angle, axisX, axisY, axisZ);
+			if (scale != 1F) {
+				GlStateManager.scalef(scale, scale, scale);
+			}
 			return;
 		}
 		original.call(item.bobOffs * (180F / (float) Math.PI), 0F, 1F, 0F);
+		if (scale != 1F) {
+			GlStateManager.scalef(scale, scale, scale);
+		}
 		// Lying face up (-90): the copies of a stack, spread along the model's depth, pile up from the ground.
 		GlStateManager.rotatef(arctic$tilt, 1F, 0F, 0F);
 	}

@@ -1125,5 +1125,9 @@
   "mods.mention_sound_soft": "Soft",
   "mods.mention_volume": "Mention volume",
   "mods.skins_capes_badges_and_emotes": "Skins, capes, badges, cosmetics, and emotes",
-  "mods.friends_party_and_voice_chat": "Friends, chat, and voice"
+  "mods.friends_party_and_voice_chat": "Friends, chat, and voice",
+  "mods.item_scale": "Skala przedmiotów",
+  "mods.item_scale_help": "Zmienia rozmiar upuszczonych przedmiotów (0.5x–3x), aby łatwiej dostrzec cenny łup.",
+  "mods.custom_items": "Własne przedmioty",
+  "mods.item_scale_custom_note": "Reguły item=skala oddzielone przecinkami (np. netherite=2.5, diamond=1.8)."
 }

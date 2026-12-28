@@ -1125,5 +1125,9 @@
   "mods.mention_sound_soft": "Soft",
   "mods.mention_volume": "Mention volume",
   "mods.skins_capes_badges_and_emotes": "Skins, capes, badges, cosmetics, and emotes",
-  "mods.friends_party_and_voice_chat": "Friends, chat, and voice"
+  "mods.friends_party_and_voice_chat": "Friends, chat, and voice",
+  "mods.item_scale": "Escala de objetos",
+  "mods.item_scale_help": "Cambia el tamaño de los objetos en el suelo (0.5x a 3x) para ver mejor el botín.",
+  "mods.custom_items": "Objetos propios",
+  "mods.item_scale_custom_note": "Reglas objeto=escala separadas por comas (ej. netherite=2.5, diamond=1.8)."
 }

@@ -23,6 +23,11 @@ public interface ItemPhysicsState {
 
 	void arctic$setLift(float lift);
 
+	/** Dropped item scale factor (1.0 when off). */
+	float arctic$scale();
+
+	void arctic$setScale(float scale);
+
 	/** The tilt a dropped item carries from frame to frame (on the item entity itself), and whether a server holds it in the air. */
 	interface Motion extends com.arcticlauncher.client.items.HeldItem.Track {
 		float arctic$tilt();

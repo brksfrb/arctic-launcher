@@ -1125,5 +1125,9 @@
   "mods.mention_sound_soft": "Soft",
   "mods.mention_volume": "Mention volume",
   "mods.skins_capes_badges_and_emotes": "Skins, capes, badges, cosmetics, and emotes",
-  "mods.friends_party_and_voice_chat": "Friends, chat, and voice"
+  "mods.friends_party_and_voice_chat": "Friends, chat, and voice",
+  "mods.item_scale": "Item-Größe",
+  "mods.item_scale_help": "Ändert die Größe fallengelassener Items (0,5x bis 3x), damit wertvolle Beute auffällt.",
+  "mods.custom_items": "Eigene Items",
+  "mods.item_scale_custom_note": "Kommagetrennte item=scale-Regeln (z. B. netherite=2.5, diamond=1.8)."
 }

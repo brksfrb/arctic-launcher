@@ -136,6 +136,18 @@ abstract class ItemPhysicsMixin {
 
 	/** 2D Items: dropped items are flat sprites that face you (and so lie neither flat nor spin). */
 	@Unique
+	private static String arctic$itemId(net.minecraft.world.item.ItemStack stack) {
+		if (stack == null || stack.isEmpty()) {
+			return null;
+		}
+		//#if MC >= 1.19.3
+		return net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+		//#else
+		return net.minecraft.core.Registry.ITEM.getKey(stack.getItem()).toString();
+		//#endif
+	}
+
+	@Unique
 	private static boolean arctic$flat2d() {
 		ClientConfig config = ArcticClient.config();
 		return config != null && config.items2d;
@@ -281,6 +293,7 @@ abstract class ItemPhysicsMixin {
 				: entity.onGround() ? ItemPhysicsState.ON_GROUND : ItemPhysicsState.IN_AIR;
 		ItemPhysicsState physics = (ItemPhysicsState) state;
 		physics.arctic$setPlace(place);
+		physics.arctic$setScale(com.arcticlauncher.client.items.ItemScale.scaleFor(ArcticClient.config(), arctic$itemId(entity.getItem())));
 		if (place == ItemPhysicsState.FLOATING || !arctic$on() || state.item.isEmpty()) {
 			return;
 		}
@@ -363,7 +376,11 @@ abstract class ItemPhysicsMixin {
 	@Inject(method = DRAW, at = @At(value = "INVOKE", target = TURN, ordinal = 0, shift = At.Shift.AFTER))
 	private void arctic$pose(ItemEntityRenderState state, PoseStack pose, MultiBufferSource buffers, int light, CallbackInfo ci) {
 	//#endif
+		float scale = ((ItemPhysicsState) state).arctic$scale();
 		if (!arctic$drawing) {
+			if (scale != 1F) {
+				pose.scale(scale, scale, scale);
+			}
 			if (arctic$flat2d()) {
 				pose.scale(1F, 1F, 0.01F);
 			}
@@ -371,7 +388,10 @@ abstract class ItemPhysicsMixin {
 		}
 		float tilt = ((ItemPhysicsState) state).arctic$tilt();
 		// Lifted so the lowest point of the turned model (stack included) touches the ground, at any tilt.
-		pose.translate(0F, ((ItemPhysicsState) state).arctic$lift() - arctic$lowest(state, tilt), 0F);
+		pose.translate(0F, ((ItemPhysicsState) state).arctic$lift() - arctic$lowest(state, tilt) * scale, 0F);
+		if (scale != 1F) {
+			pose.scale(scale, scale, scale);
+		}
 		arctic$tiltBy(pose, tilt);
 	}
 //#else
@@ -381,12 +401,15 @@ abstract class ItemPhysicsMixin {
 	/** The item's own fixed angle (the game's per-item random offset), in place of its spin. */
 	@Unique
 	private static float arctic$angle;
+	@Unique
+	private static float arctic$scale = 1F;
 
 	@Inject(method = DRAW, at = @At("HEAD"))
 	private void arctic$start(ItemEntity entity, float yaw, float partialTicks, PoseStack pose, MultiBufferSource buffers, int light, CallbackInfo ci) {
 		// In water and lava it bobs as usual.
 		arctic$drawing = arctic$on() && !entity.getItem().isEmpty() && !entity.isInWater() && !entity.isInLava() && !arctic$held(entity);
 		arctic$angle = entity.bobOffs;
+		arctic$scale = com.arcticlauncher.client.items.ItemScale.scaleFor(ArcticClient.config(), arctic$itemId(entity.getItem()));
 	}
 
 	@WrapOperation(method = DRAW, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/resources/model/BakedModel;isGui3d()Z"))
@@ -418,7 +441,11 @@ abstract class ItemPhysicsMixin {
 	// Right after the turn about the up axis (the only one), which is just before the copies are drawn.
 	@Inject(method = DRAW, at = @At(value = "INVOKE", target = TURN, ordinal = 0, shift = At.Shift.AFTER))
 	private void arctic$pose(ItemEntity entity, float yaw, float partialTicks, PoseStack pose, MultiBufferSource buffers, int light, CallbackInfo ci) {
+		float scale = arctic$scale;
 		if (!arctic$drawing) {
+			if (scale != 1F) {
+				pose.scale(scale, scale, scale);
+			}
 			if (arctic$flat2d()) {
 				pose.scale(1F, 1F, 0.01F);
 			}
@@ -428,7 +455,10 @@ abstract class ItemPhysicsMixin {
 		float tilt = arctic$moveTilt((ItemPhysicsState.Motion) entity, !grounded, arctic$flat);
 		float lift = grounded ? arctic$snowLift(entity) : 0F;
 		// Lifted so the lowest point of the turned model (stack included) touches the ground, at any tilt.
-		pose.translate(0F, lift - arctic$groundLowest(arctic$flat, arctic$renderedAmount(entity.getItem().getCount()), tilt), 0F);
+		pose.translate(0F, lift - arctic$groundLowest(arctic$flat, arctic$renderedAmount(entity.getItem().getCount()), tilt) * scale, 0F);
+		if (scale != 1F) {
+			pose.scale(scale, scale, scale);
+		}
 		arctic$tiltBy(pose, tilt);
 	}
 //#endif

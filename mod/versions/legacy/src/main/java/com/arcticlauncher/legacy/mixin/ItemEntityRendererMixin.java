@@ -54,6 +54,8 @@ abstract class ItemEntityRendererMixin {
 	/** How far it's lifted onto the top of thin snow (which has no height to stand on). */
 	@Unique
 	private static float arctic$lift;
+	@Unique
+	private static float arctic$scale = 1f;
 
 	@Inject(method = "method_10221", at = @At("HEAD"))
 	private void arctic$start(ItemEntity item, double x, double y, double z, float tickDelta, BakedModel model,
@@ -64,6 +66,9 @@ abstract class ItemEntityRendererMixin {
 		arctic$item = on && !com.arcticlauncher.client.items.HeldItem.held((com.arcticlauncher.legacy.ItemPhysicsMotion) item,
 				item.onGround, arctic$noGravity(item), item.y, System.nanoTime()) ? item : null;
 		arctic$tickDelta = tickDelta;
+		net.minecraft.util.Identifier key = item.getItemStack() != null && item.getItemStack().getItem() != null
+				? com.arcticlauncher.legacy.LegacyCompat.itemId(item.getItemStack().getItem()) : null;
+		arctic$scale = com.arcticlauncher.client.items.ItemScale.scaleFor(config, key != null ? key.toString() : null);
 		arctic$flat = !model.hasDepth();
 		if (arctic$item != null) {
 			arctic$tilt = arctic$moveTilt((com.arcticlauncher.legacy.ItemPhysicsMotion) item, !item.onGround, arctic$flat);
@@ -138,6 +143,7 @@ abstract class ItemEntityRendererMixin {
 	@Redirect(method = "method_10221",
 			at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/GlStateManager;rotate(FFFF)V", ordinal = 0))
 	private void arctic$angle(float angle, float axisX, float axisY, float axisZ) {
+		float scale = arctic$scale;
 		ItemEntity item = arctic$item;
 		if (item == null) {
 			ClientConfig c = ArcticClient.config();
@@ -145,13 +151,22 @@ abstract class ItemEntityRendererMixin {
 			if (c != null && c.items2d && eye != null) {
 				// 2D Items: a flat sprite that faces you.
 				GlStateManager.rotate(180f - eye.yaw, 0F, 1F, 0F);
+				if (scale != 1F) {
+					GlStateManager.scale(scale, scale, scale);
+				}
 				GlStateManager.scale(1F, 1F, 0.01F);
 				return;
 			}
 			GlStateManager.rotate(angle, axisX, axisY, axisZ);
+			if (scale != 1F) {
+				GlStateManager.scale(scale, scale, scale);
+			}
 			return;
 		}
 		GlStateManager.rotate(item.hoverHeight * (180F / (float) Math.PI), 0F, 1F, 0F);
+		if (scale != 1F) {
+			GlStateManager.scale(scale, scale, scale);
+		}
 		// Lying face up (-90): the copies of a stack, spread along the model's depth, pile up from the ground.
 		GlStateManager.rotate(arctic$tilt, 1F, 0F, 0F);
 	}
@@ -221,6 +236,8 @@ abstract class ItemEntityRendererMixin {
 	/** 2D Items for this one (item physics off). */
 	@Unique
 	private static boolean arctic$sprite;
+	@Unique
+	private static float arctic$scale = 1f;
 
 	@Inject(method = "render(Lnet/minecraft/entity/ItemEntity;DDDFF)V", at = @At("HEAD"))
 	private void arctic$start(ItemEntity item, double x, double y, double z, float yaw, float tickDelta, CallbackInfo ci) {
@@ -232,6 +249,9 @@ abstract class ItemEntityRendererMixin {
 		arctic$item = on && !com.arcticlauncher.client.items.HeldItem.held((com.arcticlauncher.legacy.ItemPhysicsMotion) item,
 				item.onGround, false, item.y, System.nanoTime()) ? item : null;
 		arctic$sprite = config != null && config.items2d && !frame;
+		net.minecraft.util.Identifier key7 = !frame && stack != null && stack.getItem() != null
+				? com.arcticlauncher.legacy.LegacyCompat.itemId(stack.getItem()) : null;
+		arctic$scale = frame ? 1f : com.arcticlauncher.client.items.ItemScale.scaleFor(config, key7 != null ? key7.toString() : null);
 		arctic$tickDelta = tickDelta;
 		arctic$flat = stack == null || stack.getItem() == null || !(stack.method_3429() == 0 && stack.getItem() instanceof BlockItem
 				&& BlockRenderer.method_1455(Block.getBlockFromItem(stack.getItem()).getBlockType()));
@@ -309,30 +329,47 @@ abstract class ItemEntityRendererMixin {
 	@Redirect(method = "method_4335(Lnet/minecraft/entity/ItemEntity;Lnet/minecraft/client/Texture;IFFFF)V",
 			at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glRotatef(FFFF)V", ordinal = 4, remap = false))
 	private void arctic$fastAngle(float angle, float axisX, float axisY, float axisZ) {
+		float scale = arctic$scale;
 		ItemEntity item = arctic$item;
 		if (item == null) {
 			GL11.glRotatef(angle, axisX, axisY, axisZ);
+			if (scale != 1F) {
+				GL11.glScalef(scale, scale, scale);
+			}
 			return;
 		}
 		GL11.glRotatef(item.hoverHeight * (180F / (float) Math.PI), 0F, 1F, 0F);
+		if (scale != 1F) {
+			GL11.glScalef(scale, scale, scale);
+		}
 		GL11.glRotatef(arctic$tilt, 1F, 0F, 0F);
 	}
 
 	@Unique
 	private static void arctic$turn(float angle, float axisX, float axisY, float axisZ) {
+		float scale = arctic$scale;
 		ItemEntity item = arctic$item;
 		if (item == null) {
 			net.minecraft.entity.Entity eye = net.minecraft.client.MinecraftClient.getInstance().getCameraEntity();
 			if (arctic$sprite && eye != null) {
 				// 2D Items: a flat sprite that faces you.
 				GL11.glRotatef(180f - eye.yaw, 0F, 1F, 0F);
+				if (scale != 1F) {
+					GL11.glScalef(scale, scale, scale);
+				}
 				GL11.glScalef(1F, 1F, 0.01F);
 				return;
 			}
 			GL11.glRotatef(angle, axisX, axisY, axisZ);
+			if (scale != 1F) {
+				GL11.glScalef(scale, scale, scale);
+			}
 			return;
 		}
 		GL11.glRotatef(item.hoverHeight * (180F / (float) Math.PI), 0F, 1F, 0F);
+		if (scale != 1F) {
+			GL11.glScalef(scale, scale, scale);
+		}
 		GL11.glRotatef(arctic$tilt, 1F, 0F, 0F);
 	}
 

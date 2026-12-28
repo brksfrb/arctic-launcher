@@ -235,6 +235,10 @@ public final class ClientConfig {
 	public boolean teamView;
 	/** 2D Items: dropped items are flat sprites that face you. */
 	public boolean items2d;
+	/** Item Scale: resize dropped items (0.5x to 3.0x), globally or per-item. */
+	public boolean itemScale;
+	public double itemScaleFactor = 1.5;
+	public String itemScaleCustom = "";
 	public int watermarkCorner;
 	public int watermarkSize = 1;
 	public int watermarkOpacity;

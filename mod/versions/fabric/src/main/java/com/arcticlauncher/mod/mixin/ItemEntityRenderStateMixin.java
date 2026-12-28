@@ -47,5 +47,18 @@ abstract class ItemEntityRenderStateMixin implements ItemPhysicsState {
 	public void arctic$setLift(float lift) {
 		arctic$lift = lift;
 	}
+
+	@Unique
+	private float arctic$scale = 1F;
+
+	@Override
+	public float arctic$scale() {
+		return arctic$scale;
+	}
+
+	@Override
+	public void arctic$setScale(float scale) {
+		arctic$scale = scale;
+	}
 }
 //#endif

@@ -1125,5 +1125,9 @@
   "mods.mention_sound_soft": "Soft",
   "mods.mention_volume": "Mention volume",
   "mods.skins_capes_badges_and_emotes": "Skins, capes, badges, cosmetics, and emotes",
-  "mods.friends_party_and_voice_chat": "Friends, chat, and voice"
+  "mods.friends_party_and_voice_chat": "Friends, chat, and voice",
+  "mods.item_scale": "掉落物缩放",
+  "mods.item_scale_help": "调整地面掉落物的大小（0.5x 至 3x），让贵重战利品更显眼。",
+  "mods.custom_items": "自定义物品",
+  "mods.item_scale_custom_note": "用逗号分隔的 物品=倍率 规则（如 netherite=2.5, diamond=1.8）。"
 }

@@ -1125,5 +1125,9 @@
   "mods.mention_sound_soft": "Soft",
   "mods.mention_volume": "Mention volume",
   "mods.skins_capes_badges_and_emotes": "Skins, capes, badges, cosmetics, and emotes",
-  "mods.friends_party_and_voice_chat": "Friends, chat, and voice"
+  "mods.friends_party_and_voice_chat": "Friends, chat, and voice",
+  "mods.item_scale": "아이템 크기",
+  "mods.item_scale_help": "바닥에 떨어진 아이템 크기(0.5x~3x)를 조절해 귀중한 전리품을 쉽게 찾습니다.",
+  "mods.custom_items": "개별 아이템",
+  "mods.item_scale_custom_note": "쉼표로 구분된 item=배율 규칙 (예: netherite=2.5, diamond=1.8)."
 }
