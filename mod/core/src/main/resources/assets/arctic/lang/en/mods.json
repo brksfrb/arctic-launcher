@@ -1020,5 +1020,9 @@
   "mods.totem_pop_one": "popped {count} totem",
   "mods.totem_pop_many": "popped {count} totems",
   "mods.totem_died_one": "died after popping {count} totem",
-  "mods.totem_died_many": "died after popping {count} totems"
+  "mods.totem_died_many": "died after popping {count} totems",
+  "mods.block_overlay": "Block Overlay",
+  "mods.the_overlay_on_the_block_you_look_at": "A filled color overlay on the block you look at",
+  "mods.smoothly_cycles_through_rainbow_colors": "Smoothly cycles through rainbow colors",
+  "mods.pair_with_block_outline_to_recolor_or_thicken": "Pair with Block Outline to recolor or thicken the edge lines."
 }
