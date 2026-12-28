@@ -25,6 +25,8 @@ const ENTITY_CULLING: &str = "NNAgCjsB";
 const SLIPSTREAM: &str = "XDGYMuZ6";
 const CULL_FEWER_LEAVES: &str = "alhWWxax";
 const SODIUM_RELIEF: &str = "hoTWysuQ";
+const TEKST: &str = "FpA7WWnj";
+const ASYNC_LOGGER: &str = "zvNzKfGF";
 
 /// (Modrinth project id, name). Each is skipped if it has no build yet
 /// for the version; required dependencies come along automatically.
@@ -39,6 +41,8 @@ pub const MODS: &[(&str, &str)] = &[
     ("g96Z4WVZ", "BadOptimizations"),
     (CULL_FEWER_LEAVES, "Cull Fewer Leaves"),
     (SODIUM_RELIEF, "Sodium Relief"),
+    (TEKST, "Tekst"),
+    (ASYNC_LOGGER, "Async Logger"),
     (SLIPSTREAM, "Slipstream"),
 ];
 
@@ -71,6 +75,8 @@ fn provided_by(project: &str) -> (&'static [&'static str], &'static [&'static st
             &["cullleaves", "moreculling"],
         ),
         SODIUM_RELIEF => (&["sodium-relief", "sodium_relief"], &[]),
+        TEKST => (&["tekst"], &[]),
+        ASYNC_LOGGER => (&["asynclogger", "async-logger", "async_logger"], &[]),
         SLIPSTREAM => (&["slipstream"], &[]),
         dependencies::FABRIC_API => (&["fabric", "fabric-api", "quilted_fabric_api"], &[]),
         super::packs::IRIS => (&["iris"], &["optifabric", "oculus"]),
