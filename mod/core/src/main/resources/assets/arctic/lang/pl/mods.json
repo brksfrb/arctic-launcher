@@ -1020,5 +1020,9 @@
   "mods.totem_pop_one": "użył {count} totemu",
   "mods.totem_pop_many": "użył {count} totemów",
   "mods.totem_died_one": "zginął po użyciu {count} totemu",
-  "mods.totem_died_many": "zginął po użyciu {count} totemów"
+  "mods.totem_died_many": "zginął po użyciu {count} totemów",
+  "mods.block_overlay": "Nakładka na blok",
+  "mods.the_overlay_on_the_block_you_look_at": "Kolorowe wypełnienie na bloku, na który patrzysz",
+  "mods.smoothly_cycles_through_rainbow_colors": "Płynnie zmienia kolory tęczy",
+  "mods.pair_with_block_outline_to_recolor_or_thicken": "Połącz z Obrysem bloku, aby zmienić kolor lub grubość krawędzi."
 }

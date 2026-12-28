@@ -2,14 +2,17 @@ package com.arcticlauncher.legacy.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
+import com.arcticlauncher.legacy.LegacyBlockOverlay;
 import net.minecraft.client.render.WorldRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyArgs;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
-/** Your block outline color and thickness. */
+/** Your block outline color and thickness, plus Block Overlay fill. */
 @Mixin(WorldRenderer.class)
 abstract class WorldRendererMixin {
 	//#if MC >= 1.10
@@ -34,7 +37,13 @@ abstract class WorldRendererMixin {
 
 	@ModifyArgs(method = "drawBlockOutline", at = @At(value = "INVOKE", target = COLOR, ordinal = 0))
 	private void arctic$color(Args args) {
-		int color = ArcticClient.config().outlineColor;
+		ClientConfig c = ArcticClient.config();
+		//#if MC >= 1.10
+		if (c.blockOverlay) {
+			LegacyBlockOverlay.drawBox((net.minecraft.util.math.Box) args.get(0));
+		}
+		//#endif
+		int color = c.outlineColor;
 		if (color != 0) {
 			args.set(FIRST, (color >> 16 & 0xFF) / 255f);
 			args.set(FIRST + 1, (color >> 8 & 0xFF) / 255f);
@@ -42,6 +51,29 @@ abstract class WorldRendererMixin {
 			args.set(FIRST + 3, Math.max(0.4f, (color >>> 24) / 255f));
 		}
 	}
+
+	//#if MC >= 1.8 && MC < 1.10
+	@ModifyArg(method = "drawBlockOutline", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/render/WorldRenderer;drawBox(Lnet/minecraft/util/math/Box;)V", ordinal = 0), index = 0)
+	private net.minecraft.util.math.Box arctic$overlay(net.minecraft.util.math.Box box) {
+		if (ArcticClient.config().blockOverlay) {
+			LegacyBlockOverlay.drawBox(box);
+		}
+		return box;
+	}
+	//#elif MC < 1.8
+	@Inject(method = "drawBlockOutline", at = @At("RETURN"))
+	private void arctic$overlay17(
+			net.minecraft.entity.player.PlayerEntity player,
+			net.minecraft.util.hit.BlockHitResult hit,
+			int execute,
+			float tickDelta,
+			CallbackInfo ci) {
+		if (ArcticClient.config().blockOverlay) {
+			LegacyBlockOverlay.drawAimed17(player, hit, execute, tickDelta);
+		}
+	}
+	//#endif
 
 	@ModifyArg(method = "drawBlockOutline", at = @At(value = "INVOKE", target = WIDTH, ordinal = 0))
 	private float arctic$width(float width) {

@@ -1020,5 +1020,9 @@
   "mods.totem_pop_one": "nag-pop ng {count} totem",
   "mods.totem_pop_many": "nag-pop ng {count} na totem",
   "mods.totem_died_one": "namatay pagkatapos mag-pop ng {count} totem",
-  "mods.totem_died_many": "namatay pagkatapos mag-pop ng {count} na totem"
+  "mods.totem_died_many": "namatay pagkatapos mag-pop ng {count} na totem",
+  "mods.block_overlay": "Block Overlay",
+  "mods.the_overlay_on_the_block_you_look_at": "May kulay na patong sa block na tinitingnan mo",
+  "mods.smoothly_cycles_through_rainbow_colors": "Maayos na umiikot sa mga kulay ng bahaghari",
+  "mods.pair_with_block_outline_to_recolor_or_thicken": "Isama sa Block Outline upang palitan ang kulay o kapal ng mga linya sa gilid."
 }

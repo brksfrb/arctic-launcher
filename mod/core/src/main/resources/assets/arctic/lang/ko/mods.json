@@ -1020,5 +1020,9 @@
   "mods.totem_pop_one": "토템 {count}회 발동",
   "mods.totem_pop_many": "토템 {count}회 발동",
   "mods.totem_died_one": "토템 {count}회 발동 후 사망",
-  "mods.totem_died_many": "토템 {count}회 발동 후 사망"
+  "mods.totem_died_many": "토템 {count}회 발동 후 사망",
+  "mods.block_overlay": "블록 오버레이",
+  "mods.the_overlay_on_the_block_you_look_at": "바라보는 블록 면을 반투명 색상으로 채워 강조합니다",
+  "mods.smoothly_cycles_through_rainbow_colors": "무지개 색상을 부드럽게 순환합니다",
+  "mods.pair_with_block_outline_to_recolor_or_thicken": "테두리 색상이나 두께를 바꾸려면 블록 윤곽선과 함께 사용하세요."
 }
