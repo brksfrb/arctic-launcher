@@ -331,7 +331,18 @@ public final class ReplayPlayback implements ReplayBackend {
 
 	@Override
 	public boolean loading() {
-		return loadingScreen(com.arcticlauncher.mod.Compat.screen());
+		return loadingScreen(com.arcticlauncher.mod.Compat.screen()) || hasOverlay();
+	}
+
+	private static boolean hasOverlay() {
+		//#if MC >= 26.2
+		Minecraft mc = Minecraft.getInstance();
+		return mc.gui != null && mc.gui.overlay() != null;
+		//#elif MC >= 1.14
+		return Minecraft.getInstance().getOverlay() != null;
+		//#else
+		return false;
+		//#endif
 	}
 
 	private static boolean loadingScreen(net.minecraft.client.gui.screens.Screen s) {
