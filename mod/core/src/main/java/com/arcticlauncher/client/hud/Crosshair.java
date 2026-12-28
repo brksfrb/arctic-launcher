@@ -32,6 +32,10 @@ public final class Crosshair {
 		if ("image".equals(c.style) && drawImage(g, cx, cy)) {
 			return;
 		}
+		if ("custom".equals(c.style)) {
+			drawCustom(g, c, cx, cy, color);
+			return;
+		}
 		// A picture that isn't there (yet): the cross instead.
 		String style = "image".equals(c.style) ? "cross" : c.style;
 		if (c.outline) {
@@ -115,6 +119,9 @@ public final class Crosshair {
 	}
 
 	static int shapeAxes(CrosshairConfig c, String style) {
+		if ("custom".equals(style)) {
+			return 0;
+		}
 		// The circle spans [-r, r) on both axes; the others a square of `thickness` pixels.
 		boolean even = "circle".equals(style) || Math.max(1, c.thickness) % 2 == 0;
 		return even ? 3 : 0;
@@ -263,6 +270,32 @@ public final class Crosshair {
 			} else {
 				rect(g, cx - o, cy + dy, cx - i, cy + dy + 1, color);
 				rect(g, cx + i, cy + dy, cx + o, cy + dy + 1, color);
+			}
+		}
+	}
+
+	/** Draws the 15x15 freehand pixel grid centered at (cx, cy). */
+	private static void drawCustom(Gfx g, CrosshairConfig c, int cx, int cy, int color) {
+		String grid = c.gridData();
+		int half = CrosshairConfig.GRID / 2;
+		if (c.outline) {
+			for (int gy = 0; gy < CrosshairConfig.GRID; gy++) {
+				for (int gx = 0; gx < CrosshairConfig.GRID; gx++) {
+					if (grid.charAt(gy * CrosshairConfig.GRID + gx) == '1') {
+						int px = cx + gx - half;
+						int py = cy + gy - half;
+						g.fill(px - 1, py - 1, px + 2, py + 2, OUTLINE);
+					}
+				}
+			}
+		}
+		for (int gy = 0; gy < CrosshairConfig.GRID; gy++) {
+			for (int gx = 0; gx < CrosshairConfig.GRID; gx++) {
+				if (grid.charAt(gy * CrosshairConfig.GRID + gx) == '1') {
+					int px = cx + gx - half;
+					int py = cy + gy - half;
+					g.fill(px, py, px + 1, py + 1, color);
+				}
 			}
 		}
 	}

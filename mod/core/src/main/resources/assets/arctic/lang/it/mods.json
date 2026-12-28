@@ -1133,5 +1133,14 @@
   "mods.item_scale": "Scala oggetti",
   "mods.item_scale_help": "Ridimensiona gli oggetti a terra (0.5x a 3x) per individuare subito il bottino.",
   "mods.custom_items": "Oggetti personal.",
-  "mods.item_scale_custom_note": "Regole oggetto=scala separate da virgole (es. netherite=2.5, diamond=1.8)."
+  "mods.item_scale_custom_note": "Regole oggetto=scala separate da virgole (es. netherite=2.5, diamond=1.8).",
+  "mods.crosshair.shape.custom": "Disegna",
+  "mods.crosshair_slots": "Slot salvati",
+  "mods.crosshair_slot": "Slot %d",
+  "mods.crosshair_mirror": "Specchio",
+  "mods.crosshair_clear": "Pulisci",
+  "mods.crosshair_reset": "Ripristina",
+  "mods.crosshair_grid_hint": "Tasto sinistro per disegnare, destro per cancellare.",
+  "mods.effects_bars": "Barre durata",
+  "mods.effects_bars_desc": "Mostra una barra di progresso colorata sotto ogni effetto."
 }

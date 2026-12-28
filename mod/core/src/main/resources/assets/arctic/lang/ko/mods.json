@@ -1133,5 +1133,14 @@
   "mods.item_scale": "아이템 크기",
   "mods.item_scale_help": "바닥에 떨어진 아이템 크기(0.5x~3x)를 조절해 귀중한 전리품을 쉽게 찾습니다.",
   "mods.custom_items": "개별 아이템",
-  "mods.item_scale_custom_note": "쉼표로 구분된 item=배율 규칙 (예: netherite=2.5, diamond=1.8)."
+  "mods.item_scale_custom_note": "쉼표로 구분된 item=배율 규칙 (예: netherite=2.5, diamond=1.8).",
+  "mods.crosshair.shape.custom": "그리기",
+  "mods.crosshair_slots": "프리셋 슬롯",
+  "mods.crosshair_slot": "슬롯 %d",
+  "mods.crosshair_mirror": "대칭",
+  "mods.crosshair_clear": "지우기",
+  "mods.crosshair_reset": "초기화",
+  "mods.crosshair_grid_hint": "좌클릭으로 그리기, 우클릭으로 지우기.",
+  "mods.effects_bars": "지속 시간 바",
+  "mods.effects_bars_desc": "각 포션 효과 아래에 진행 바를 표시합니다."
 }

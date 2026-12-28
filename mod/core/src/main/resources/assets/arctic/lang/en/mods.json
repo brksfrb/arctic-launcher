@@ -1133,5 +1133,14 @@
   "mods.item_scale": "Item Scale",
   "mods.item_scale_help": "Resize dropped items on the ground (0.5x to 3x) so valuable loot stands out.",
   "mods.custom_items": "Custom items",
-  "mods.item_scale_custom_note": "Comma-separated item=scale rules (e.g. netherite=2.5, diamond=1.8)."
+  "mods.item_scale_custom_note": "Comma-separated item=scale rules (e.g. netherite=2.5, diamond=1.8).",
+  "mods.crosshair.shape.custom": "Draw",
+  "mods.crosshair_slots": "Preset slots",
+  "mods.crosshair_slot": "Slot %d",
+  "mods.crosshair_mirror": "Mirror",
+  "mods.crosshair_clear": "Clear",
+  "mods.crosshair_reset": "Reset",
+  "mods.crosshair_grid_hint": "Left-click or drag to draw, right-click to erase.",
+  "mods.effects_bars": "Duration bars",
+  "mods.effects_bars_desc": "Show a color-coded progress bar under each active potion effect."
 }

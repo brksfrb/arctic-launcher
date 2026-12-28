@@ -1133,5 +1133,14 @@
   "mods.item_scale": "Размер предметов",
   "mods.item_scale_help": "Изменяет размер выброшенных предметов (0.5x–3x), чтобы ценный лут был заметнее.",
   "mods.custom_items": "Свои предметы",
-  "mods.item_scale_custom_note": "Правила предмет=размер через запятую (напр. netherite=2.5, diamond=1.8)."
+  "mods.item_scale_custom_note": "Правила предмет=размер через запятую (напр. netherite=2.5, diamond=1.8).",
+  "mods.crosshair.shape.custom": "Рисовать",
+  "mods.crosshair_slots": "Слоты",
+  "mods.crosshair_slot": "Слот %d",
+  "mods.crosshair_mirror": "Зеркало",
+  "mods.crosshair_clear": "Очистить",
+  "mods.crosshair_reset": "Сброс",
+  "mods.crosshair_grid_hint": "ЛКМ — рисовать, ПКМ — стирать.",
+  "mods.effects_bars": "Полосы длительности",
+  "mods.effects_bars_desc": "Показывает цветную полосу времени под каждым эффектом."
 }

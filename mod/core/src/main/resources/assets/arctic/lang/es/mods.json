@@ -1133,5 +1133,14 @@
   "mods.item_scale": "Escala de objetos",
   "mods.item_scale_help": "Cambia el tamaño de los objetos en el suelo (0.5x a 3x) para ver mejor el botín.",
   "mods.custom_items": "Objetos propios",
-  "mods.item_scale_custom_note": "Reglas objeto=escala separadas por comas (ej. netherite=2.5, diamond=1.8)."
+  "mods.item_scale_custom_note": "Reglas objeto=escala separadas por comas (ej. netherite=2.5, diamond=1.8).",
+  "mods.crosshair.shape.custom": "Dibujar",
+  "mods.crosshair_slots": "Ranuras",
+  "mods.crosshair_slot": "Ranura %d",
+  "mods.crosshair_mirror": "Espejo",
+  "mods.crosshair_clear": "Limpiar",
+  "mods.crosshair_reset": "Restablecer",
+  "mods.crosshair_grid_hint": "Clic izq. para dibujar, clic der. para borrar.",
+  "mods.effects_bars": "Barras de duración",
+  "mods.effects_bars_desc": "Muestra una barra de progreso de color bajo cada efecto."
 }

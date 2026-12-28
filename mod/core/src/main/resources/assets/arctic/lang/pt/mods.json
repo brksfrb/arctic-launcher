@@ -1133,5 +1133,14 @@
   "mods.item_scale": "Escala de itens",
   "mods.item_scale_help": "Redimensiona itens no chão (0.5x a 3x) para destacar itens valiosos.",
   "mods.custom_items": "Itens custom.",
-  "mods.item_scale_custom_note": "Regras item=escala separadas por vírgula (ex.: netherite=2.5, diamond=1.8)."
+  "mods.item_scale_custom_note": "Regras item=escala separadas por vírgula (ex.: netherite=2.5, diamond=1.8).",
+  "mods.crosshair.shape.custom": "Desenhar",
+  "mods.crosshair_slots": "Slots salvos",
+  "mods.crosshair_slot": "Slot %d",
+  "mods.crosshair_mirror": "Espelhar",
+  "mods.crosshair_clear": "Limpar",
+  "mods.crosshair_reset": "Resetar",
+  "mods.crosshair_grid_hint": "Clique esq. para desenhar, dir. para apagar.",
+  "mods.effects_bars": "Barras de duração",
+  "mods.effects_bars_desc": "Mostra uma barra de progresso colorida sob cada efeito."
 }

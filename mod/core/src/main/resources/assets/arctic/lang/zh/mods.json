@@ -1133,5 +1133,14 @@
   "mods.item_scale": "掉落物缩放",
   "mods.item_scale_help": "调整地面掉落物的大小（0.5x 至 3x），让贵重战利品更显眼。",
   "mods.custom_items": "自定义物品",
-  "mods.item_scale_custom_note": "用逗号分隔的 物品=倍率 规则（如 netherite=2.5, diamond=1.8）。"
+  "mods.item_scale_custom_note": "用逗号分隔的 物品=倍率 规则（如 netherite=2.5, diamond=1.8）。",
+  "mods.crosshair.shape.custom": "绘制",
+  "mods.crosshair_slots": "预设槽位",
+  "mods.crosshair_slot": "槽位 %d",
+  "mods.crosshair_mirror": "镜像",
+  "mods.crosshair_clear": "清空",
+  "mods.crosshair_reset": "重置",
+  "mods.crosshair_grid_hint": "左键点击/拖动绘制，右键擦除。",
+  "mods.effects_bars": "持续时间条",
+  "mods.effects_bars_desc": "在每个药水效果下方显示彩色进度条。"
 }

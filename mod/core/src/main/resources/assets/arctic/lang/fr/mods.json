@@ -1133,5 +1133,14 @@
   "mods.item_scale": "Taille des objets",
   "mods.item_scale_help": "Redimensionne les objets au sol (0,5x à 3x) pour repérer plus facilement le butin.",
   "mods.custom_items": "Objets perso",
-  "mods.item_scale_custom_note": "Règles objet=échelle séparées par des virgules (ex. netherite=2.5)."
+  "mods.item_scale_custom_note": "Règles objet=échelle séparées par des virgules (ex. netherite=2.5).",
+  "mods.crosshair.shape.custom": "Dessiner",
+  "mods.crosshair_slots": "Emplacements",
+  "mods.crosshair_slot": "Slot %d",
+  "mods.crosshair_mirror": "Miroir",
+  "mods.crosshair_clear": "Effacer",
+  "mods.crosshair_reset": "Réinit.",
+  "mods.crosshair_grid_hint": "Clic gauche pour dessiner, clic droit pour effacer.",
+  "mods.effects_bars": "Barres de durée",
+  "mods.effects_bars_desc": "Affiche une barre de progression colorée sous chaque effet."
 }

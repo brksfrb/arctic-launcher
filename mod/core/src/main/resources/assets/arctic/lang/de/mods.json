@@ -1133,5 +1133,14 @@
   "mods.item_scale": "Item-Größe",
   "mods.item_scale_help": "Ändert die Größe fallengelassener Items (0,5x bis 3x), damit wertvolle Beute auffällt.",
   "mods.custom_items": "Eigene Items",
-  "mods.item_scale_custom_note": "Kommagetrennte item=scale-Regeln (z. B. netherite=2.5, diamond=1.8)."
+  "mods.item_scale_custom_note": "Kommagetrennte item=scale-Regeln (z. B. netherite=2.5, diamond=1.8).",
+  "mods.crosshair.shape.custom": "Zeichnen",
+  "mods.crosshair_slots": "Vorlagen-Slots",
+  "mods.crosshair_slot": "Slot %d",
+  "mods.crosshair_mirror": "Spiegeln",
+  "mods.crosshair_clear": "Leeren",
+  "mods.crosshair_reset": "Zurücksetzen",
+  "mods.crosshair_grid_hint": "Linksklick zum Zeichnen, Rechtsklick zum Löschen.",
+  "mods.effects_bars": "Dauer-Balken",
+  "mods.effects_bars_desc": "Zeigt einen farbigen Fortschrittsbalken unter jedem Effekt."
 }

@@ -348,6 +348,7 @@ final class ModCatalog {
 						if ("effects".equals(w.id)) {
 							f.section(Lang.t("hud.effects"));
 							f.toggle(Lang.t("mods.effects_compact"), Lang.t("mods.effects_compact_desc"), () -> c.effectsCompact, on -> c.effectsCompact = on);
+							f.toggle(Lang.t("mods.effects_bars"), Lang.t("mods.effects_bars_desc"), () -> c.effectsBars, on -> c.effectsBars = on);
 						}
 						if ("stopwatch".equals(w.id)) {
 							f.section(Lang.t("mods.key"));

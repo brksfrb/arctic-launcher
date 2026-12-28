@@ -1133,5 +1133,14 @@
   "mods.item_scale": "Skala przedmiotów",
   "mods.item_scale_help": "Zmienia rozmiar upuszczonych przedmiotów (0.5x–3x), aby łatwiej dostrzec cenny łup.",
   "mods.custom_items": "Własne przedmioty",
-  "mods.item_scale_custom_note": "Reguły item=skala oddzielone przecinkami (np. netherite=2.5, diamond=1.8)."
+  "mods.item_scale_custom_note": "Reguły item=skala oddzielone przecinkami (np. netherite=2.5, diamond=1.8).",
+  "mods.crosshair.shape.custom": "Rysuj",
+  "mods.crosshair_slots": "Zapisane sloty",
+  "mods.crosshair_slot": "Slot %d",
+  "mods.crosshair_mirror": "Lustro",
+  "mods.crosshair_clear": "Wyczyść",
+  "mods.crosshair_reset": "Resetuj",
+  "mods.crosshair_grid_hint": "LPM aby rysować, PPM aby wymazać.",
+  "mods.effects_bars": "Paski czasu",
+  "mods.effects_bars_desc": "Pokazuje kolorowy pasek czasu pod każdym efektem."
 }

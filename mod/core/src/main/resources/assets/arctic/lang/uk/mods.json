@@ -1133,5 +1133,14 @@
   "mods.item_scale": "Розмір предметів",
   "mods.item_scale_help": "Змінює розмір викинутих предметів (0.5x–3x), щоб цінний лут було краще видно.",
   "mods.custom_items": "Свої предмети",
-  "mods.item_scale_custom_note": "Правила предмет=розмір через кому (напр. netherite=2.5, diamond=1.8)."
+  "mods.item_scale_custom_note": "Правила предмет=розмір через кому (напр. netherite=2.5, diamond=1.8).",
+  "mods.crosshair.shape.custom": "Малювати",
+  "mods.crosshair_slots": "Слоти",
+  "mods.crosshair_slot": "Слот %d",
+  "mods.crosshair_mirror": "Дзеркало",
+  "mods.crosshair_clear": "Очистити",
+  "mods.crosshair_reset": "Скинути",
+  "mods.crosshair_grid_hint": "ЛКМ — малювати, ПКМ — стирати.",
+  "mods.effects_bars": "Смуги тривалості",
+  "mods.effects_bars_desc": "Показує кольорову смугу часу під кожним ефектом."
 }

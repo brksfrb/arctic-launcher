@@ -1133,5 +1133,14 @@
   "mods.item_scale": "Item-schaal",
   "mods.item_scale_help": "Pas de grootte van gevallen items aan (0,5x tot 3x) zodat waardevolle buit opvalt.",
   "mods.custom_items": "Eigen items",
-  "mods.item_scale_custom_note": "Kommagescheiden item=schaal regels (bijv. netherite=2.5, diamond=1.8)."
+  "mods.item_scale_custom_note": "Kommagescheiden item=schaal regels (bijv. netherite=2.5, diamond=1.8).",
+  "mods.crosshair.shape.custom": "Tekenen",
+  "mods.crosshair_slots": "Opgeslagen slots",
+  "mods.crosshair_slot": "Slot %d",
+  "mods.crosshair_mirror": "Spiegel",
+  "mods.crosshair_clear": "Wissen",
+  "mods.crosshair_reset": "Reset",
+  "mods.crosshair_grid_hint": "Linksklik om te tekenen, rechtsklik om te wissen.",
+  "mods.effects_bars": "Duurbalken",
+  "mods.effects_bars_desc": "Toont een gekleurde voortgangsbalk onder elk effect."
 }

@@ -1133,5 +1133,14 @@
   "mods.item_scale": "アイテムサイズ",
   "mods.item_scale_help": "ドロップしたアイテムの大きさ（0.5x〜3x）を変更して見つけやすくします。",
   "mods.custom_items": "カスタム指定",
-  "mods.item_scale_custom_note": "カンマ区切りで item=倍率 を指定（例: netherite=2.5, diamond=1.8）。"
+  "mods.item_scale_custom_note": "カンマ区切りで item=倍率 を指定（例: netherite=2.5, diamond=1.8）。",
+  "mods.crosshair.shape.custom": "描画",
+  "mods.crosshair_slots": "プリセットスロット",
+  "mods.crosshair_slot": "スロット %d",
+  "mods.crosshair_mirror": "対称",
+  "mods.crosshair_clear": "消去",
+  "mods.crosshair_reset": "リセット",
+  "mods.crosshair_grid_hint": "左クリックで描画、右クリックで消去。",
+  "mods.effects_bars": "残り時間バー",
+  "mods.effects_bars_desc": "各ポーション効果の下に残り時間バーを表示します。"
 }
