@@ -1656,6 +1656,10 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
                     .as_ref()
                     .map_or(8, |j| j.major_version),
             ))
+            .chain(offline_authlib_flags(
+                req.account.is_microsoft(),
+                &user_args,
+            ))
             .chain(
                 proxy
                     .active()
@@ -1767,6 +1771,28 @@ fn takes_placeholder(version: &VersionJson, key: &str) -> bool {
             }
         })
     })
+}
+
+/// Work around Mojang authlib 2.x (Minecraft 1.16.4-1.18.2) disabling Multiplayer and Chat for
+/// offline accounts when `api.minecraftservices.com/privileges` returns HTTP 401 without an
+/// `"error"` field. Pointing `services.host` at an unreachable host makes authlib fall back to
+/// `OfflineSocialInteractions` / `UserApiService.OFFLINE` (which allows both), while keeping
+/// `session.host` on Mojang's session server so skins still load.
+fn offline_authlib_flags(is_microsoft: bool, user_args: &[String]) -> Vec<String> {
+    if is_microsoft
+        || user_args
+            .iter()
+            .any(|arg| arg.starts_with("-Dminecraft.api."))
+    {
+        return Vec::new();
+    }
+    vec![
+        "-Dminecraft.api.env=custom".to_owned(),
+        "-Dminecraft.api.auth.host=https://invalid.invalid".to_owned(),
+        "-Dminecraft.api.account.host=https://invalid.invalid".to_owned(),
+        "-Dminecraft.api.session.host=https://sessionserver.mojang.com".to_owned(),
+        "-Dminecraft.api.services.host=https://invalid.invalid".to_owned(),
+    ]
 }
 
 fn placeholders(
@@ -2224,6 +2250,24 @@ mod tests {
         assert_eq!(
             lwjgl_stack_flag("", "-Xmx4G -Dorg.lwjgl.system.stackSize=512"),
             None
+        );
+    }
+
+    #[test]
+    fn offline_authlib_flags_only_apply_to_offline_accounts_without_user_override() {
+        let flags = offline_authlib_flags(false, &[]);
+        assert_eq!(flags.len(), 5);
+        assert!(flags.iter().any(|f| f == "-Dminecraft.api.env=custom"));
+        assert!(flags
+            .iter()
+            .any(|f| f == "-Dminecraft.api.session.host=https://sessionserver.mojang.com"));
+        assert!(flags
+            .iter()
+            .any(|f| f == "-Dminecraft.api.services.host=https://invalid.invalid"));
+
+        assert!(offline_authlib_flags(true, &[]).is_empty());
+        assert!(
+            offline_authlib_flags(false, &["-Dminecraft.api.env=staging".into()]).is_empty()
         );
     }
 }
