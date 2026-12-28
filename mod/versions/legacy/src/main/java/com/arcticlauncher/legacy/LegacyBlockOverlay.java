@@ -39,8 +39,7 @@ public final class LegacyBlockOverlay {
 		if (block == null || block.getMaterial() == net.minecraft.block.material.Material.AIR) {
 			return;
 		}
-		block.setBoundingBox(mc.world, hit.x, hit.y, hit.z);
-		Box box = block.getSelectionBox(mc.world, hit.x, hit.y, hit.z);
+		Box box = block.getRenderBoundingBox(mc.world, hit.x, hit.y, hit.z);
 		if (box == null) {
 			return;
 		}

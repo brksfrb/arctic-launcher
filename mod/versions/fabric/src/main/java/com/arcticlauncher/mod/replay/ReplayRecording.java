@@ -59,6 +59,11 @@ public final class ReplayRecording {
 			net.minecraft.network.protocol.common.ClientboundResourcePackPopPacket pop = (net.minecraft.network.protocol.common.ClientboundResourcePackPopPacket) packet;
 			take.popServerPack(pop.id().map(java.util.UUID::toString).orElse(null));
 		}
+		//#elif MC >= 1.20.2
+		if (packet instanceof net.minecraft.network.protocol.common.ClientboundResourcePackPacket) {
+			net.minecraft.network.protocol.common.ClientboundResourcePackPacket rp = (net.minecraft.network.protocol.common.ClientboundResourcePackPacket) packet;
+			take.serverPack(null, rp.getUrl(), rp.getHash());
+		}
 		//#elif MC >= 1.14
 		if (packet instanceof net.minecraft.network.protocol.game.ClientboundResourcePackPacket) {
 			net.minecraft.network.protocol.game.ClientboundResourcePackPacket rp = (net.minecraft.network.protocol.game.ClientboundResourcePackPacket) packet;
