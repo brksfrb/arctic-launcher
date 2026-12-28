@@ -8,6 +8,7 @@ import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.config.HudSlot;
+import com.arcticlauncher.client.feature.BlockOverlay;
 import com.arcticlauncher.client.feature.CombatFx;
 import com.arcticlauncher.client.feature.FilePicker;
 import com.arcticlauncher.client.feature.FolderOpener;
@@ -966,6 +967,17 @@ final class ModCatalog {
 						if (p.outlineWidthWorks()) {
 							f.choice(Lang.t("mods.thickness"), Lang.all(WIDTHS), () -> indexOf(WIDTH_VALUES, c.outlineWidth), i -> c.outlineWidth = WIDTH_VALUES[i]);
 						}
+					}));
+			out.add(new Mod("blockoverlay", Lang.t("mods.block_overlay"), Lang.t("mods.the_overlay_on_the_block_you_look_at"), "outline", Category.VISUAL, "selection fill highlight block overlay")
+					.toggle(() -> c.blockOverlay, on -> c.blockOverlay = on)
+					.settings((host, f) -> {
+						f.section(Lang.t("mods.block_overlay"));
+						f.swatches(Lang.t("mods.color"), BlockOverlay.COLORS, () -> c.blockOverlayColor, v -> c.blockOverlayColor = v);
+						f.slider(Lang.t("mods.opacity"), () -> c.blockOverlayOpacity, v -> c.blockOverlayOpacity = (int) Math.round(v),
+								BlockOverlay.MIN_OPACITY, BlockOverlay.MAX_OPACITY, 5, "%.0f%%");
+						f.toggle(Lang.t("mods.chroma"), Lang.t("mods.smoothly_cycles_through_rainbow_colors"),
+								() -> c.blockOverlayChroma, on -> c.blockOverlayChroma = on);
+						f.note(Lang.t("mods.pair_with_block_outline_to_recolor_or_thicken"));
 					}));
 		}
 		if (p.hitColorWorks()) {

@@ -376,6 +376,11 @@ public final class ClientConfig {
 	/** Block outline color (ARGB, 0 = the game's) and thickness (1 = the game's). */
 	public int outlineColor;
 	public float outlineWidth = 1f;
+	/** Translucent filled highlight over the targeted block. */
+	public boolean blockOverlay;
+	public int blockOverlayColor = com.arcticlauncher.client.feature.BlockOverlay.DEFAULT_COLOR;
+	public int blockOverlayOpacity = com.arcticlauncher.client.feature.BlockOverlay.DEFAULT_OPACITY;
+	public boolean blockOverlayChroma;
 	/** The tint on hurt mobs and players (RGB, 0 = the game's red). */
 	public int hitColor;
 	/** Damage Tint: the screen takes this color for a moment when you're hurt. */
@@ -754,6 +759,10 @@ public final class ClientConfig {
 		snaplookView = snaplookView == SNAPLOOK_BACK ? SNAPLOOK_BACK : 0;
 		snaplookMode = snaplookMode == SNAPLOOK_TOGGLE ? SNAPLOOK_TOGGLE : 0;
 		freelookMode = freelookMode == FREELOOK_TOGGLE ? FREELOOK_TOGGLE : 0;
+		if ((blockOverlayColor & 0xFFFFFF) == 0 && (blockOverlayColor >>> 24) == 0) {
+			blockOverlayColor = com.arcticlauncher.client.feature.BlockOverlay.DEFAULT_COLOR;
+		}
+		blockOverlayOpacity = com.arcticlauncher.client.feature.BlockOverlay.clampOpacity(blockOverlayOpacity);
 		if (freelookKey == null) {
 			freelookKey = "key.keyboard.left.alt";
 		}

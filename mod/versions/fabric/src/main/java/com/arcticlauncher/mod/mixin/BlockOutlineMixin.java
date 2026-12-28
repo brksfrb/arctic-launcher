@@ -2,17 +2,17 @@ package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
+import com.arcticlauncher.mod.BlockOverlayDraw;
 import net.minecraft.client.renderer.LevelRenderer;
 //#if MC >= 26.2
 import net.minecraft.client.renderer.state.level.BlockOutlineRenderState;
 //#endif
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyArgs;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
-/** Your block outline color and thickness (high-contrast mode is left as it is). */
+/** Your block outline color and thickness, plus Block Overlay fill (high-contrast mode is left as it is). */
 @Mixin(LevelRenderer.class)
 abstract class BlockOutlineMixin {
 	//#if MC >= 26.2
@@ -30,6 +30,9 @@ abstract class BlockOutlineMixin {
 		if (state.highContrast()) {
 			return;
 		}
+		if (c.blockOverlay) {
+			BlockOverlayDraw.submit(args.get(0), args.get(1), state.shape());
+		}
 		if (c.outlineColor != 0) {
 			args.set(COLOR, c.outlineColor);
 		}
@@ -44,6 +47,12 @@ abstract class BlockOutlineMixin {
 			target = "Lnet/minecraft/client/renderer/ShapeRenderer;renderShape(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;Lnet/minecraft/world/phys/shapes/VoxelShape;DDDIF)V"))
 	private void arctic$outline(Args args) {
 		ClientConfig c = ArcticClient.config();
+		if (c.blockOverlay) {
+			BlockOverlayDraw.draw(args.get(0), args.get(2),
+					((Number) args.get(3)).doubleValue(),
+					((Number) args.get(4)).doubleValue(),
+					((Number) args.get(5)).doubleValue());
+		}
 		if (c.outlineColor != 0) {
 			args.set(6, c.outlineColor);
 		}
@@ -54,11 +63,19 @@ abstract class BlockOutlineMixin {
 	}
 	//#elif MC >= 1.21.2
 	// 1.21.2 - 1.21.10: a packed colour; the line width is shared by every line drawn (not changed).
-	@ModifyArg(method = "renderHitOutline", index = 6, at = @At(value = "INVOKE",
+	@ModifyArgs(method = "renderHitOutline", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/renderer/ShapeRenderer;renderShape(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;Lnet/minecraft/world/phys/shapes/VoxelShape;DDDI)V"))
-	private int arctic$outline(int color) {
-		int mine = ArcticClient.config().outlineColor;
-		return mine != 0 ? mine : color;
+	private void arctic$outline(Args args) {
+		ClientConfig c = ArcticClient.config();
+		if (c.blockOverlay) {
+			BlockOverlayDraw.draw(args.get(0), args.get(2),
+					((Number) args.get(3)).doubleValue(),
+					((Number) args.get(4)).doubleValue(),
+					((Number) args.get(5)).doubleValue());
+		}
+		if (c.outlineColor != 0) {
+			args.set(6, c.outlineColor);
+		}
 	}
 	//#elif MC < 1.15
 	// 1.14: a static renderShape(shape, x, y, z, r, g, b, a): the colour as four floats at 4-7.
@@ -69,7 +86,14 @@ abstract class BlockOutlineMixin {
 	//#endif
 			target = "Lnet/minecraft/client/renderer/LevelRenderer;renderShape(Lnet/minecraft/world/phys/shapes/VoxelShape;DDDFFFF)V"))
 	private void arctic$outline(Args args) {
-		int c = ArcticClient.config().outlineColor;
+		ClientConfig config = ArcticClient.config();
+		if (config.blockOverlay) {
+			BlockOverlayDraw.drawLegacy(args.get(0),
+					((Number) args.get(1)).doubleValue(),
+					((Number) args.get(2)).doubleValue(),
+					((Number) args.get(3)).doubleValue());
+		}
+		int c = config.outlineColor;
 		if (c == 0) {
 			return;
 		}
@@ -83,7 +107,14 @@ abstract class BlockOutlineMixin {
 	@ModifyArgs(method = "renderHitOutline", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/renderer/LevelRenderer;renderShape(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;Lnet/minecraft/world/phys/shapes/VoxelShape;DDDFFFF)V"))
 	private void arctic$outline(Args args) {
-		int c = ArcticClient.config().outlineColor;
+		ClientConfig config = ArcticClient.config();
+		if (config.blockOverlay) {
+			BlockOverlayDraw.draw(args.get(0), args.get(2),
+					((Number) args.get(3)).doubleValue(),
+					((Number) args.get(4)).doubleValue(),
+					((Number) args.get(5)).doubleValue());
+		}
+		int c = config.outlineColor;
 		if (c == 0) {
 			return;
 		}
