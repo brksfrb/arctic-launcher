@@ -227,7 +227,10 @@ public final class ReplayMenu extends Page {
 
 	private static void clip(ReplayViewer v, File exe, int end) {
 		int from = Math.max(0, end - v.clipSeconds() * 1000);
-		v.export(job(exe, output(v, "clip " + Replays.clock(end).replace(':', '.')), from, end), ReplayViewer.Mode.FIRST_PERSON);
+		ReplayViewer.Mode cam = v.mode() == ReplayViewer.Mode.FIXED
+				? ReplayViewer.Mode.FIXED : ReplayViewer.Mode.FIRST_PERSON;
+		String label = (cam == ReplayViewer.Mode.FIXED ? "fixed " : "clip ") + Replays.clock(end).replace(':', '.');
+		v.export(job(exe, output(v, label), from, end), cam);
 	}
 
 	private static int nearestMoment(ReplayViewer v) {
@@ -270,7 +273,9 @@ public final class ReplayMenu extends Page {
 	/** An export whose end (from FFmpeg's thread) says how it went. */
 	private static VideoExport job(File exe, final File out, int from, int to) {
 		final VideoExport[] made = new VideoExport[1];
-		made[0] = new VideoExport(exe, out, from, to, FPS, () -> {
+		com.arcticlauncher.client.config.ClientConfig c = ArcticClient.config();
+		int fps = c != null && c.replayVideoFps >= 60 ? 60 : FPS;
+		made[0] = new VideoExport(exe, out, from, to, fps, () -> {
 			VideoExport j = made[0];
 			if (j.cancelled()) {
 				Notices.post(Lang.t("replay.export_cancelled"), out.getName());

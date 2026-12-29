@@ -737,11 +737,15 @@ public final class ReplayViewer {
 			}
 			path = p;
 		}
-		setMode(camera == Mode.PATH ? Mode.FREE : camera);
-		mode = camera;
+		if (camera == Mode.FIXED && hasFixed) {
+			mode = Mode.FIXED;
+		} else {
+			setMode(camera == Mode.PATH ? Mode.FREE : camera);
+			mode = camera;
+		}
 		job.audio(data.file, backend);
 		export = job;
-		backend.cleanView(camera == Mode.PATH);
+		backend.cleanView(camera == Mode.PATH || camera == Mode.FIXED);
 		paused = false;
 		speed = NORMAL_SPEED;
 		ReplayClock.step(job.frameMillis());
