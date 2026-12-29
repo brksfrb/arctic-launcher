@@ -37,6 +37,14 @@ pub(super) const JARS: &[(&str, &[u8])] = &[
         "26.1.2",
         include_bytes!("../../../../mod/dist/polarium/polarium-26.1.2.jar"),
     ),
+    (
+        "1.21.11",
+        include_bytes!("../../../../mod/dist/polarium/polarium-1.21.11.jar"),
+    ),
+    (
+        "1.16.5",
+        include_bytes!("../../../../mod/dist/polarium/polarium-1.16.5.jar"),
+    ),
     // Legacy Fabric (Fabric Loader on 1.8.9).
     (
         "1.8.9",
@@ -170,7 +178,7 @@ mod tests {
         // The same folder played on 26.1 (no build): the 26.2 jar must go, or Fabric refuses to start.
         sync(&mods, "26.1", true).unwrap();
         assert!(!installed(&mods));
-        sync(&mods, "1.21.11", true).unwrap();
+        sync(&mods, "1.19.2", true).unwrap();
         assert!(!installed(&mods));
     }
 
@@ -206,7 +214,7 @@ mod tests {
     fn not_added_for_a_version_without_a_build() {
         let dir = tempfile::tempdir().unwrap();
         let mods = dir.path().join("mods");
-        sync(&mods, "1.21.11", true).unwrap();
+        sync(&mods, "1.19.2", true).unwrap();
         assert!(!installed(&mods));
     }
 
