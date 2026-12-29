@@ -133,5 +133,10 @@
   "replay.your_recording_continues": " · Twoje nagrywanie trwa.",
   "replay.options": "Opcje",
   "replay.apply_server_resource_pack": "Zastosuj paczkę serwera",
-  "replay.apply_server_resource_pack_help": "Automatycznie wczytuje paczkę zasobów serwera podczas oglądania powtórki."
+  "replay.apply_server_resource_pack_help": "Automatycznie wczytuje paczkę zasobów serwera podczas oglądania powtórki.",
+  "replay.fixed": "Stała",
+  "replay.fixed_camera": "Stała kamera",
+  "replay.interp_smooth": "Płynna",
+  "replay.interp_linear": "Liniowa",
+  "replay.interp_hold": "Stój"
 }

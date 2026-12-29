@@ -32,6 +32,7 @@ public final class ReplayViewer {
 
 	public enum Mode {
 		FREE("replay.free_camera_2"),
+		FIXED("replay.fixed_camera"),
 		FIRST_PERSON("replay.first_person"),
 		FOLLOW("replay.following_2"),
 		PATH("replay.camera_path");
@@ -63,6 +64,10 @@ public final class ReplayViewer {
 	private boolean paused;
 	private int speed = NORMAL_SPEED;
 	private Mode mode = Mode.FREE;
+	private double fixedX, fixedY, fixedZ;
+	private float fixedYaw, fixedPitch, fixedFov;
+	private boolean hasFixed;
+	private String keyframeInterp = Keyframe.SMOOTH;
 	private int followId = -1;
 	private String followName;
 	private CameraPath path;
@@ -384,6 +389,11 @@ public final class ReplayViewer {
 					backend.camera(s.x, s.y + eyes(s), s.z, s.yaw, s.pitch, s.fov, true);
 				}
 				break;
+			case FIXED:
+				if (hasFixed) {
+					backend.camera(fixedX, fixedY, fixedZ, fixedYaw, fixedPitch, fixedFov, false);
+				}
+				break;
 			case FOLLOW:
 				break;
 			default:
@@ -552,6 +562,29 @@ public final class ReplayViewer {
 				free.placeAt(c[0], c[1], c[2]);
 			}
 		}
+		if (m == Mode.FIXED) {
+			double[] c = platform.camera();
+			if (c != null && c.length >= 5) {
+				fixedX = c[0];
+				fixedY = c[1];
+				fixedZ = c[2];
+				fixedYaw = (float) c[3];
+				fixedPitch = (float) c[4];
+				fixedFov = c.length > 5 ? (float) c[5] : 0f;
+				hasFixed = true;
+			} else {
+				fixedX = free.x;
+				fixedY = free.y;
+				fixedZ = free.z;
+				float[] look = backend.look();
+				fixedYaw = look[0];
+				fixedPitch = look[1];
+				fixedFov = 0f;
+				hasFixed = true;
+			}
+		} else if (mode == Mode.FIXED && m == Mode.FREE && hasFixed) {
+			free.placeAt(fixedX, fixedY, fixedZ);
+		}
 		mode = m;
 		if (m != Mode.FOLLOW) {
 			followId = -1;
@@ -577,7 +610,7 @@ public final class ReplayViewer {
 		for (int i = keyframes.size() - 1; i >= 0; i--) {
 			if (keyframes.get(i).time == (int) time) keyframes.remove(i);
 		}
-		keyframes.add(new Keyframe((int) time, at));
+		keyframes.add(new Keyframe((int) time, at, keyframeInterp));
 		keyframesChanged();
 	}
 
@@ -598,6 +631,53 @@ public final class ReplayViewer {
 	public void clearKeyframes() {
 		keyframes.clear();
 		keyframesChanged();
+	}
+
+	public String keyframeInterp() {
+		return keyframeInterp;
+	}
+
+	/** Cycle interpolation for new keyframes (Smooth -> Linear -> Hold/Fixed). */
+	public void cycleKeyframeInterp() {
+		if (Keyframe.SMOOTH.equals(keyframeInterp)) {
+			keyframeInterp = Keyframe.LINEAR;
+		} else if (Keyframe.LINEAR.equals(keyframeInterp)) {
+			keyframeInterp = Keyframe.HOLD;
+		} else {
+			keyframeInterp = Keyframe.SMOOTH;
+		}
+		for (Keyframe k : keyframes) {
+			if (Math.abs(k.time - time) <= 250) {
+				k.interp = keyframeInterp;
+				keyframesChanged();
+				return;
+			}
+		}
+		touched();
+	}
+
+	/** Jump to the previous (dir < 0) or next (dir > 0) keyframe and place the camera there. */
+	public void jumpKeyframe(int dir) {
+		if (keyframes.isEmpty()) return;
+		Keyframe best = null;
+		for (Keyframe k : keyframes) {
+			if (dir < 0 && k.time < time - 10) {
+				if (best == null || k.time > best.time) best = k;
+			} else if (dir > 0 && k.time > time + 10) {
+				if (best == null || k.time < best.time) best = k;
+			}
+		}
+		if (best == null) return;
+		free.placeAt(best.x, best.y, best.z);
+		fixedX = best.x;
+		fixedY = best.y;
+		fixedZ = best.z;
+		fixedYaw = best.yaw;
+		fixedPitch = best.pitch;
+		fixedFov = best.fov;
+		hasFixed = true;
+		backend.camera(best.x, best.y, best.z, best.yaw, best.pitch, best.fov, false);
+		seek(best.time);
 	}
 
 	private void keyframesChanged() {

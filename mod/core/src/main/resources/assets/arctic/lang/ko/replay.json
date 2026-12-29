@@ -133,5 +133,10 @@
   "replay.your_recording_continues": " · 녹화는 계속됩니다.",
   "replay.options": "설정",
   "replay.apply_server_resource_pack": "서버 리소스 팩 적용",
-  "replay.apply_server_resource_pack_help": "리플레이 시청 시 서버의 리소스 팩을 자동으로 불러옵니다."
+  "replay.apply_server_resource_pack_help": "리플레이 시청 시 서버의 리소스 팩을 자동으로 불러옵니다.",
+  "replay.fixed": "고정",
+  "replay.fixed_camera": "고정 카메라",
+  "replay.interp_smooth": "부드럽게",
+  "replay.interp_linear": "직선",
+  "replay.interp_hold": "고정"
 }

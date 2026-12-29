@@ -133,5 +133,10 @@
   "replay.your_recording_continues": " · 録画は続いています。",
   "replay.options": "設定",
   "replay.apply_server_resource_pack": "サーバーリソースパックを適用",
-  "replay.apply_server_resource_pack_help": "リプレイ再生時にサーバーのリソースパックを自動で読み込みます。"
+  "replay.apply_server_resource_pack_help": "リプレイ再生時にサーバーのリソースパックを自動で読み込みます。",
+  "replay.fixed": "固定",
+  "replay.fixed_camera": "固定カメラ",
+  "replay.interp_smooth": "滑らか",
+  "replay.interp_linear": "直線",
+  "replay.interp_hold": "固定"
 }

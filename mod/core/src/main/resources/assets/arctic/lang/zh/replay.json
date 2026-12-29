@@ -133,5 +133,10 @@
   "replay.your_recording_continues": " · 你的录制仍在继续。",
   "replay.options": "选项",
   "replay.apply_server_resource_pack": "应用服务器资源包",
-  "replay.apply_server_resource_pack_help": "观看回放时自动加载录制服务器的资源包。"
+  "replay.apply_server_resource_pack_help": "观看回放时自动加载录制服务器的资源包。",
+  "replay.fixed": "固定",
+  "replay.fixed_camera": "固定镜头",
+  "replay.interp_smooth": "平滑",
+  "replay.interp_linear": "线性",
+  "replay.interp_hold": "静止"
 }

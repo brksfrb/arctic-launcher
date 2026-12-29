@@ -133,5 +133,10 @@
   "replay.your_recording_continues": " · Kaydın sürüyor.",
   "replay.options": "Ayarlar",
   "replay.apply_server_resource_pack": "Sunucu kaynak paketini uygula",
-  "replay.apply_server_resource_pack_help": "Bir tekrarı izlerken sunucunun kaynak paketini otomatik olarak yükler."
+  "replay.apply_server_resource_pack_help": "Bir tekrarı izlerken sunucunun kaynak paketini otomatik olarak yükler.",
+  "replay.fixed": "Sabit",
+  "replay.fixed_camera": "Sabit kamera",
+  "replay.interp_smooth": "Yumuşak",
+  "replay.interp_linear": "Doğrusal",
+  "replay.interp_hold": "Sabit tut"
 }

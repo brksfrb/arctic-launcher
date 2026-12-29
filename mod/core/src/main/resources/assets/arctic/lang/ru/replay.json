@@ -133,5 +133,10 @@
   "replay.your_recording_continues": " · Ваша запись продолжается.",
   "replay.options": "Настройки",
   "replay.apply_server_resource_pack": "Применять ресурспак сервера",
-  "replay.apply_server_resource_pack_help": "Автоматически загружает ресурспак сервера при просмотре повтора."
+  "replay.apply_server_resource_pack_help": "Автоматически загружает ресурспак сервера при просмотре повтора.",
+  "replay.fixed": "Фикс.",
+  "replay.fixed_camera": "Фиксированная камера",
+  "replay.interp_smooth": "Плавно",
+  "replay.interp_linear": "Линейно",
+  "replay.interp_hold": "Стоп"
 }

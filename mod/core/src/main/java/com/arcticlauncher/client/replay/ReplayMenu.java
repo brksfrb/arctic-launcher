@@ -19,7 +19,7 @@ import com.arcticlauncher.client.Lang;
  * from keyframes; export a video; leave.
  */
 public final class ReplayMenu extends Page {
-	private static final int MAX_W = 600;
+	private static final int MAX_W = 660;
 	private static final int ROW = 18;
 	private static final int GAP = 4;
 	private static final int PAD = 8;
@@ -81,8 +81,9 @@ public final class ReplayMenu extends Page {
 		row.add(Lang.t("replay.slower"), 44, v::slower);
 		row.add(Lang.t("replay.faster"), 44, v::faster);
 		row.gap();
-		row.add(Lang.t("replay.free"), 36, () -> mode(ReplayViewer.Mode.FREE)).selected(v.mode() == ReplayViewer.Mode.FREE);
-		row.add(Lang.t("replay.first_person"), 70, () -> mode(ReplayViewer.Mode.FIRST_PERSON)).selected(v.mode() == ReplayViewer.Mode.FIRST_PERSON);
+		row.add(Lang.t("replay.free"), 34, () -> mode(ReplayViewer.Mode.FREE)).selected(v.mode() == ReplayViewer.Mode.FREE);
+		row.add(Lang.t("replay.fixed"), 38, () -> mode(ReplayViewer.Mode.FIXED)).selected(v.mode() == ReplayViewer.Mode.FIXED);
+		row.add(Lang.t("replay.first_person"), 66, () -> mode(ReplayViewer.Mode.FIRST_PERSON)).selected(v.mode() == ReplayViewer.Mode.FIRST_PERSON);
 		row.add(Lang.t("replay.follow"), 50, () -> {
 			choosingPlayer = !choosingPlayer;
 			rebuild();
@@ -90,15 +91,23 @@ public final class ReplayMenu extends Page {
 
 		y += ROW + GAP;
 		row = new Row(tx0, y, tx1 - tx0);
-		row.add(Lang.t("replay.keyframe"), 56, () -> {
+		row.add("<", 18, () -> v.jumpKeyframe(-1)).enabled(!v.keyframes().isEmpty());
+		row.add(Lang.t("replay.keyframe"), 52, () -> {
 			v.addKeyframe();
 			rebuild();
 		});
-		row.add(Lang.t("replay.remove"), 46, () -> {
+		row.add(">", 18, () -> v.jumpKeyframe(1)).enabled(!v.keyframes().isEmpty());
+		String interpKey = Keyframe.HOLD.equals(v.keyframeInterp()) ? "replay.interp_hold"
+				: Keyframe.LINEAR.equals(v.keyframeInterp()) ? "replay.interp_linear" : "replay.interp_smooth";
+		row.add(Lang.t(interpKey), 44, () -> {
+			v.cycleKeyframeInterp();
+			rebuild();
+		});
+		row.add(Lang.t("replay.remove"), 44, () -> {
 			v.removeKeyframe();
 			rebuild();
 		}).enabled(!v.keyframes().isEmpty());
-		row.add(Lang.t("replay.play_path"), 56, () -> {
+		row.add(Lang.t("replay.play_path"), 52, () -> {
 			v.playPath();
 			close();
 		}).enabled(v.canPlayPath());

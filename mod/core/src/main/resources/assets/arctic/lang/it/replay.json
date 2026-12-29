@@ -133,5 +133,10 @@
   "replay.your_recording_continues": " · La tua registrazione continua.",
   "replay.options": "Opzioni",
   "replay.apply_server_resource_pack": "Applica pacchetto del server",
-  "replay.apply_server_resource_pack_help": "Carica automaticamente il pacchetto risorse del server durante il replay."
+  "replay.apply_server_resource_pack_help": "Carica automaticamente il pacchetto risorse del server durante il replay.",
+  "replay.fixed": "Fissa",
+  "replay.fixed_camera": "Camera fissa",
+  "replay.interp_smooth": "Fluido",
+  "replay.interp_linear": "Lineare",
+  "replay.interp_hold": "Fermo"
 }

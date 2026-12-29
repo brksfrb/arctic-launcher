@@ -62,10 +62,24 @@ public final class CameraPath {
 		}
 		Keyframe p1 = keys.get(i);
 		Keyframe p2 = keys.get(i + 1);
-		Keyframe p0 = i > 0 ? keys.get(i - 1) : p1;
-		Keyframe p3 = i + 2 < n ? keys.get(i + 2) : p2;
+		String mode = Keyframe.normalizeInterp(p1.interp);
+		if (Keyframe.HOLD.equals(mode)) {
+			return of(p1);
+		}
 		double span = Math.max(1, p2.time - p1.time);
 		double u = (t - p1.time) / span;
+		if (Keyframe.LINEAR.equals(mode)) {
+			return new double[] {
+					p1.x + (p2.x - p1.x) * u,
+					p1.y + (p2.y - p1.y) * u,
+					p1.z + (p2.z - p1.z) * u,
+					p1.yaw + (p2.yaw - p1.yaw) * u,
+					clampPitch(p1.pitch + (p2.pitch - p1.pitch) * u),
+					p1.fov + (p2.fov - p1.fov) * u,
+			};
+		}
+		Keyframe p0 = i > 0 ? keys.get(i - 1) : p1;
+		Keyframe p3 = i + 2 < n ? keys.get(i + 2) : p2;
 		return new double[] {
 				spline(p0.x, p1.x, p2.x, p3.x, u),
 				spline(p0.y, p1.y, p2.y, p3.y, u),

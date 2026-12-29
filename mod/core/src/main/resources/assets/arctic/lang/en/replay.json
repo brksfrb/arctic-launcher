@@ -133,5 +133,10 @@
   "replay.your_recording_continues": " · Your recording continues.",
   "replay.options": "Options",
   "replay.apply_server_resource_pack": "Apply server resource pack",
-  "replay.apply_server_resource_pack_help": "Automatically loads the server's resource pack when watching a replay."
+  "replay.apply_server_resource_pack_help": "Automatically loads the server's resource pack when watching a replay.",
+  "replay.fixed": "Fixed",
+  "replay.fixed_camera": "Fixed camera",
+  "replay.interp_smooth": "Smooth",
+  "replay.interp_linear": "Linear",
+  "replay.interp_hold": "Hold"
 }
