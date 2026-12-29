@@ -73,48 +73,31 @@ pub fn ensure(dirs: &DataDirs, progress: Progress) -> Result<PathBuf> {
 
 #[cfg(windows)]
 fn extract_windows_dlls(archive: &Path, dir: &Path) -> Result<()> {
-    use std::process::Command;
-    // Try Windows built-in tar.exe (supports .7z on Windows 11 23H2+), then 7-Zip if installed.
-    let tar_ok = Command::new("tar.exe")
-        .args(["-xf"])
-        .arg(archive)
-        .args(["-C"])
-        .arg(dir)
-        .args(["x64/opengl32.dll", "x64/libgallium_wgl.dll"])
-        .status()
-        .is_ok_and(|s| s.success());
-    if tar_ok {
-        let x64 = dir.join("x64");
-        for dll in ["opengl32.dll", "libgallium_wgl.dll"] {
-            let src = x64.join(dll);
-            if src.is_file() {
-                let _ = fs::rename(&src, dir.join(dll));
+    // Pure-Rust .7z extraction via sevenz-rust2 (works on Windows 7/8/10/11 with no 7-Zip needed).
+    let file = fs::File::open(archive).at(archive)?;
+    let len = file.metadata().at(archive)?.len();
+    let mut reader = sevenz_rust2::ArchiveReader::new(file, sevenz_rust2::Password::empty())
+        .map_err(|e| Error::Other(format!("Could not read Mesa .7z archive ({len} B): {e}")))?;
+    reader
+        .for_each_entries(|entry, reader| {
+            let norm = entry.name().replace('\\', "/").to_ascii_lowercase();
+            let target_name = if norm == "x64/opengl32.dll" {
+                Some("opengl32.dll")
+            } else if norm == "x64/libgallium_wgl.dll" {
+                Some("libgallium_wgl.dll")
+            } else {
+                None
+            };
+            if let Some(name) = target_name {
+                let mut out = fs::File::create(dir.join(name))?;
+                std::io::copy(reader, &mut out)?;
+            } else {
+                std::io::copy(reader, &mut std::io::sink())?;
             }
-        }
-        let _ = fs::remove_dir_all(&x64);
-        return Ok(());
-    }
-    for candidate in [
-        r"C:\Program Files\7-Zip\7z.exe",
-        r"C:\Program Files (x86)\7-Zip\7z.exe",
-    ] {
-        if Path::new(candidate).is_file() {
-            let ok = Command::new(candidate)
-                .args(["e", "-y"])
-                .arg(format!("-o{}", dir.display()))
-                .arg(archive)
-                .args(["x64/opengl32.dll", "x64/libgallium_wgl.dll"])
-                .status()
-                .is_ok_and(|s| s.success());
-            if ok {
-                return Ok(());
-            }
-        }
-    }
-    Err(Error::Other(
-        "Windows could not extract the Mesa .7z archive automatically. Install 7-Zip or update Windows 11, then click Play again."
-            .into(),
-    ))
+            Ok(true)
+        })
+        .map_err(|e| Error::Other(format!("Could not extract Mesa DLLs: {e}")))?;
+    Ok(())
 }
 
 /// JVM flags to load Mesa's `opengl32.dll` directly in LWJGL without touching the shared JRE.
@@ -136,6 +119,7 @@ pub fn jvm_flags(mesa_dir: &Path) -> Vec<String> {
 /// Process environment overrides for Mesa `llvmpipe` software OpenGL.
 pub fn env(mesa_dir: &Path) -> Vec<(String, String)> {
     let mut vars = vec![
+        ("ARCTIC_MESA_DIR".to_owned(), mesa_dir.to_string_lossy().into_owned()),
         ("GALLIUM_DRIVER".to_owned(), "llvmpipe".to_owned()),
         ("MESA_GL_VERSION_OVERRIDE".to_owned(), "4.5".to_owned()),
         ("MESA_GLSL_VERSION_OVERRIDE".to_owned(), "450".to_owned()),

@@ -9,6 +9,7 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
+sevenz-rust2 = { version = "0.25", default-features = false }
 arctic-mesh = { path = "../arctic-mesh" }
 arctic-panorama = { path = "../arctic-panorama" }
 arctic-ping = { path = "../arctic-ping" }

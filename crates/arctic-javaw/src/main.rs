@@ -149,6 +149,21 @@ mod win {
         let jli_path_w = to_wide_null(jli_path.as_os_str());
 
         unsafe {
+            // If Software OpenGL (Mesa3D) is enabled for this instance, preload Mesa's
+            // libgallium_wgl.dll and opengl32.dll BEFORE JLI_Launch so GLFW's later
+            // LoadLibraryA("opengl32.dll") reuses Mesa instead of System32's opengl32.dll.
+            if let Some(mesa_dir) = std::env::var_os("ARCTIC_MESA_DIR") {
+                let mesa = PathBuf::from(&mesa_dir);
+                let mesa_dir_w = to_wide_null(mesa.as_os_str());
+                SetDllDirectoryW(mesa_dir_w.as_ptr());
+                for dll in ["libgallium_wgl.dll", "opengl32.dll"] {
+                    let dll_path = mesa.join(dll);
+                    if dll_path.is_file() {
+                        let dll_w = to_wide_null(dll_path.as_os_str());
+                        let _ = LoadLibraryW(dll_w.as_ptr());
+                    }
+                }
+            }
             SetDllDirectoryW(jli_dir_w.as_ptr());
             let module = LoadLibraryW(jli_path_w.as_ptr());
             if module.is_null() {

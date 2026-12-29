@@ -626,7 +626,7 @@ const RULES: &[Rule] = &[
         },
     },
     Rule {
-        pattern: r"(?i)Pixel format not accelerated|driver does not appear to support OpenGL|GLFW error 6554[23]|Failed to create (?:the )?window",
+        pattern: r"(?i)Pixel format not accelerated|driver does not appear to support OpenGL|GLFW error 6554[23]|Failed to create (?:the )?window|No context is current or a function that is not available in the current context was called",
         explain: |_, _| {
             Diagnosis::new(
                 OPENGL_UNAVAILABLE_TITLE,
