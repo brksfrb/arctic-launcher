@@ -162,6 +162,8 @@ public final class Looks {
 	private volatile List<Preset> presets = Collections.emptyList();
 	/** Playback speed (frames a second) of preset capes, by texture hash. */
 	private volatile java.util.Map<String, Integer> capeFps = Collections.emptyMap();
+	/** Session-only skin override when playing without an Arctic account session. */
+	private volatile Look localSkin;
 
 	private volatile boolean shareServer;
 
@@ -613,6 +615,9 @@ public final class Looks {
 					java.util.Collections.<String>emptyList(), true, now)
 					: new Look(look.skin, look.slim, capeTrying, look.cosmetics, look.arctic, look.fetched, look.fits, look.badgeStyle, look.badgeRole);
 		}
+		if (mine && localSkin != null && token == null) {
+			return localSkin;
+		}
 		return look == null || (!mine && !look.arctic) || look.isEmpty() ? null : look;
 	}
 
@@ -730,6 +735,9 @@ public final class Looks {
 		listed = null;
 		waitingForLauncher = false;
 		token = Looks.isToken(newToken) ? newToken : null;
+		if (token != null) {
+			localSkin = null;
+		}
 		ownLookRetryAt = 0;
 		playingAs = null;
 		lastCheckIn = 0;
@@ -1533,9 +1541,148 @@ public final class Looks {
 		return presets;
 	}
 
+	/** Whether {@code id} is an offline (name-derived v3) UUID. */
+	public static boolean isOfflineUuid(UUID id) {
+		return id != null && id.version() == 3;
+	}
+
+	/** Whether {@code png} is 64x64 or 64x32 (accepted by Mojang's skin API). */
+	public static boolean isStandardSkinSize(byte[] png) {
+		return MojangSkin.isMojangSize(png);
+	}
+
+	/** Auto-detect whether the current Minecraft session is an offline account (vs Microsoft). */
+	public boolean isOfflineAccount() {
+		UUID id = ownId();
+		com.arcticlauncher.client.account.AccountSwitcher switcher = com.arcticlauncher.client.ArcticClient.accounts();
+		if (switcher != null && switcher.available()) {
+			String current = platform.playerName();
+			if (current != null && id != null) {
+				UUID offlineId = UUID.nameUUIDFromBytes(("OfflinePlayer:" + current).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+				for (com.arcticlauncher.client.account.AccountSwitcher.Entry e : switcher.accounts()) {
+					if (e.name.equalsIgnoreCase(current) && id.equals(offlineId) != e.microsoft) {
+						return !e.microsoft;
+					}
+				}
+			}
+		}
+		return platform.offlineSession() || isOfflineUuid(id);
+	}
+
+	/**
+	 * Auto-detect account type and apply {@code png} accordingly:
+	 * via launcher bridge when available, Arctic look + Mojang sync for standalone Microsoft
+	 * (standard 64px skins), or Arctic look / local session fallback for offline accounts.
+	 */
+	public void applySkinForActiveAccount(final String name, final byte[] png, final boolean slim,
+			final LauncherSkins library) {
+		final LookEdit edit = LookEdit.skinPng(png, slim);
+		if (library != null && library.available()) {
+			library.add(name, png, slim, new LauncherSkins.Added() {
+				@Override
+				public void done(boolean inLibrary) {
+					if (inLibrary) {
+						studio().remember(DollStudio.hashOf(png), png);
+						if (signedIn()) {
+							showMeanwhile(LookEdit.skin(DollStudio.hashOf(png), slim));
+						} else {
+							applyLocalSkin(png, slim);
+						}
+					} else {
+						applyDirectlyForAccount(edit, png, slim);
+					}
+				}
+
+				@Override
+				public void refused(String why) {
+					failed(Lang.t("looks.couldnt_save") + why);
+				}
+			});
+			return;
+		}
+		applyDirectlyForAccount(edit, png, slim);
+	}
+
+	private void applyDirectlyForAccount(LookEdit edit, final byte[] png, final boolean slim) {
+		if (signedIn()) {
+			apply(edit);
+		} else {
+			applyLocalSkin(png, slim);
+		}
+		if (isOfflineAccount()) {
+			return;
+		}
+		final String mcToken = platform.minecraftAccessToken();
+		if (mcToken == null || !isStandardSkinSize(png)) {
+			return;
+		}
+		worker.execute(new Runnable() {
+			@Override
+			public void run() {
+				try {
+					MojangSkin.upload(mcToken, png, slim);
+					studio().invalidateOwnMojangSkin();
+					setBusy(false, Lang.t("looks.skin_synced_minecraft"));
+				} catch (Exception e) {
+					survive(e, "mojang skin upload"); // i18n-ignore
+					fail(Lang.t("looks.couldnt_change_your_skin"));
+				}
+			}
+		});
+	}
+
+	/** Apply a local PNG skin for this session when running without an Arctic sign-in token. */
+	public void applyLocalSkin(byte[] png, boolean slim) {
+		if (png == null) {
+			return;
+		}
+		String hash = DollStudio.hashOf(png);
+		studio().remember(hash, png);
+		platform.registerTexture(hash, SkinFormat.modern(png), false);
+		UUID me = ownId();
+		Look base = myLook();
+		Look next = LookEdit.skin(hash, slim).applyTo(base, System.currentTimeMillis());
+		localSkin = next;
+		if (me != null) {
+			players.put(me, next);
+		}
+		version.incrementAndGet();
+		setBusy(false, Lang.t("looks.local_session_skin"));
+	}
+
+	/** Switch Classic vs Slim arms on a local session skin. */
+	public void setLocalArmModel(boolean slim) {
+		Look cur = localSkin;
+		if (cur == null || cur.skin == null) {
+			return;
+		}
+		UUID me = ownId();
+		Look next = LookEdit.skin(cur.skin, slim).applyTo(cur, System.currentTimeMillis());
+		localSkin = next;
+		if (me != null) {
+			players.put(me, next);
+		}
+		version.incrementAndGet();
+	}
+
+	/** Clear the local session skin override and revert to the account's default skin. */
+	public void clearLocalSkin() {
+		localSkin = null;
+		UUID me = ownId();
+		if (me != null) {
+			players.remove(me);
+			want(me);
+		}
+		version.incrementAndGet();
+	}
+
 	/** The local player's look (from the lookup cache). */
 	public Look myLook() {
-		return players.get(platform.playerId());
+		Look cached = players.get(platform.playerId());
+		if (cached != null) {
+			return cached;
+		}
+		return token == null ? localSkin : null;
 	}
 
 	/** Load presets; sign in through Mojang if the launcher gave no session. */

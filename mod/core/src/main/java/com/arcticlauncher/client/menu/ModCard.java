@@ -10,8 +10,8 @@ import com.arcticlauncher.client.ui.Widget;
 
 /** The card opens the feature's settings page; the ON/OFF footer switches it without opening anything. */
 final class ModCard extends Widget {
-	private static final int BAR = 12;
-	private static final int GEAR = 9;
+	private static final int BAR = 14;
+	private static final int GEAR = 10;
 
 	private final Mod mod;
 	private final Runnable open;
@@ -31,10 +31,7 @@ final class ModCard extends Widget {
 
 	@Override
 	protected void draw(Gfx g, Style s, int mx, int my, float dt) {
-		int base = s == Style.D4 ? 0xA8121C2B : s.button;
-		int fill = Draw.mix(base, s.buttonHover, hover * 0.45f);
-		int stroke = Draw.mix(s.border, s.accent, hover * 0.25f);
-		Skin.outlined(g, x, y, x + w, y + h, 2, fill, stroke);
+		Skin.card(g, s, x, y, w, h, hover, false);
 		int icon = h <= 63 ? 22 : 26;
 		int iconY = y + 8;
 		g.texture(mod.iconKey(), x + (w - icon) / 2, iconY, icon, icon, 0, 0, 32, 32, 32, 32);
@@ -45,9 +42,9 @@ final class ModCard extends Widget {
 		boolean on = mod.on();
 		toggle = toggle < 0 ? (on ? 1f : 0f) : approach(toggle, on ? 1f : 0f, dt * 9f);
 		float over = onBar(my) && contains(mx, my) ? hover * 0.2f : 0f;
-		int barFill = Draw.mix(Draw.alpha(s.field, 0.55f), Draw.alpha(s.accent, 0.25f), toggle + (1f - toggle) * over);
-		int barStroke = Draw.mix(Draw.alpha(s.muted, 0.48f), Draw.alpha(s.accent, 0.82f), toggle);
-		Skin.outlined(g, x + 3, by, x + w - 3, y + h - 2, 1, barFill, barStroke);
+		int barFill = Draw.mix(Draw.alpha(s.field, 0.45f), Draw.alpha(s.accent, 0.26f), toggle + (1f - toggle) * over);
+		int barStroke = Draw.mix(Draw.alpha(s.muted, 0.42f), Draw.alpha(s.accent, 0.85f), toggle);
+		Skin.outlined(g, x + 3, by, x + w - 3, y + h - 2, 2, barFill, barStroke);
 		Draw.centered(g, mod.hasSwitch() ? (on ? onLabel : offLabel) : openLabel, center, by + 2,
 				mod.hasSwitch() ? Draw.mix(s.muted, s.accent, toggle) : s.text, false);
 		if (ModCatalog.isNew(mod.id)) {

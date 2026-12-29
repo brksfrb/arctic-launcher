@@ -1020,5 +1020,12 @@
   "mods.totem_pop_one": "{count} totem patlattı",
   "mods.totem_pop_many": "{count} totem patlattı",
   "mods.totem_died_one": "{count} totem patlattıktan sonra öldü",
-  "mods.totem_died_many": "{count} totem patlattıktan sonra öldü"
+  "mods.totem_died_many": "{count} totem patlattıktan sonra öldü",
+  "mods.panorama_night_sky": "Gece Gökyüzü",
+  "mods.panorama_bundled": "Yerleşik Arctic",
+  "mods.menu_panorama": "Menü panoraması",
+  "mods.menu_panorama_hint": "Dünya dışında cam menülerin arkasında panoramayı döndür",
+  "mods.custom_accent": "Vurgu rengi",
+  "mods.custom_accent_reset_row": "Tema vurgusu",
+  "mods.custom_accent_reset": "Sıfırla"
 }

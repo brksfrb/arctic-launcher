@@ -1020,5 +1020,12 @@
   "mods.totem_pop_one": "토템 {count}회 발동",
   "mods.totem_pop_many": "토템 {count}회 발동",
   "mods.totem_died_one": "토템 {count}회 발동 후 사망",
-  "mods.totem_died_many": "토템 {count}회 발동 후 사망"
+  "mods.totem_died_many": "토템 {count}회 발동 후 사망",
+  "mods.panorama_night_sky": "밤하늘",
+  "mods.panorama_bundled": "기본 Arctic",
+  "mods.menu_panorama": "메뉴 파노라마",
+  "mods.menu_panorama_hint": "월드 밖 유리 메뉴 뒤에서 파노라마를 회전",
+  "mods.custom_accent": "강조 색상",
+  "mods.custom_accent_reset_row": "테마 강조색",
+  "mods.custom_accent_reset": "초기화"
 }

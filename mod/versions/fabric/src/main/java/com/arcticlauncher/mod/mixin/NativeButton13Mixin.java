@@ -25,7 +25,7 @@ abstract class NativeButton13Mixin {
 	@Inject(method = "method_891", at = @At("HEAD"), cancellable = true)
 	private void arctic$native(int mx, int my, float delta, CallbackInfo ci) {
 		Object screen = Compat.screen();
-		if (ArcticClient.style() != Style.ARCTIC || screen == null
+		if (!ArcticClient.style().isArctic() || screen == null
 				|| screen.getClass() != TitleScreen.class && screen.getClass() != PauseScreen.class) return;
 		Button button = (Button) (Object) this;
 		if (!button.visible) return;

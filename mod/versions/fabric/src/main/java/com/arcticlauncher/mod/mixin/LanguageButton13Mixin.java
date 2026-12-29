@@ -22,7 +22,7 @@ abstract class LanguageButton13Mixin {
 	@Inject(method = "method_891", at = @At("HEAD"), cancellable = true)
 	private void arctic$icon(int mx, int my, float delta, CallbackInfo ci) {
 		Object screen = Compat.screen();
-		if (ArcticClient.style() != Style.ARCTIC || screen == null || screen.getClass() != TitleScreen.class) return;
+		if (!ArcticClient.style().isArctic() || screen == null || screen.getClass() != TitleScreen.class) return;
 		LanguageButton button = (LanguageButton) (Object) this;
 		if (!button.visible) return;
 		if (arctic$chrome == null) arctic$chrome = new NativeMenuButton();

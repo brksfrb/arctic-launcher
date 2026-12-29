@@ -10,8 +10,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use eframe::egui::{self, Color32, Rect};
 use eframe::egui_glow;
 use eframe::glow::{self, HasContext};
-/// The blur runs at 1/DOWNSCALE of the window's size: cheap, and blurrier for free.
-const DOWNSCALE: i32 = 4;
+/// The blur runs at 1/downscale of the window's size: cheap, and blurrier for free.
+fn downscale_for(w: i32, h: i32) -> i32 {
+    if i64::from(w) * i64::from(h) > 1_800_000 {
+        6
+    } else {
+        4
+    }
+}
 /// Horizontal + vertical blur passes.
 const PASSES: usize = 2;
 
@@ -230,7 +236,8 @@ impl Blur {
                 gl.delete_framebuffer(t.framebuffer);
             }
             self.screen = Some(texture(gl, w, h)?);
-            let (sw, sh) = ((w / DOWNSCALE).max(1), (h / DOWNSCALE).max(1));
+            let scale = downscale_for(w, h);
+            let (sw, sh) = ((w / scale).max(1), (h / scale).max(1));
             for slot in &mut self.small {
                 let texture = texture(gl, sw, sh)?;
                 let framebuffer = gl.create_framebuffer()?;
@@ -279,7 +286,8 @@ impl Blur {
             gl.disable(glow::BLEND);
             gl.bind_vertex_array(Some(self.vao));
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.quad));
-            let (sw, sh) = ((w / DOWNSCALE).max(1), (h / DOWNSCALE).max(1));
+            let scale = downscale_for(w, h);
+            let (sw, sh) = ((w / scale).max(1), (h / scale).max(1));
             let full = [-1.0, -1.0, 1.0, 1.0];
             let (Some(a), Some(b)) = (&self.small[0], &self.small[1]) else {
                 return;

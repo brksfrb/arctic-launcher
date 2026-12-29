@@ -113,14 +113,17 @@ public final class TitlePanorama {
 		return true;
 	}
 
-	/** The game folder (the config folder's parent, as everywhere in the client). */
+	/** The game folder (the config folder's parent, as everywhere in the client), or null if unset. */
 	public static File gameDir() {
-		return ArcticClient.platform().configDir().getAbsoluteFile().getParentFile();
+		com.arcticlauncher.client.Platform p = ArcticClient.platform();
+		File dir = p == null ? null : p.configDir();
+		return dir == null ? null : dir.getAbsoluteFile().getParentFile();
 	}
 
-	/** Where this game's captures are. */
+	/** Where this game's captures are, or null when no config directory exists. */
 	public static File capturesDir() {
-		return new File(gameDir(), PanoramaCapture.ROOT);
+		File game = gameDir();
+		return game == null ? null : new File(game, PanoramaCapture.ROOT);
 	}
 
 	/** The chosen capture folder, or null. Relative paths are inside the game folder. */
@@ -131,13 +134,18 @@ public final class TitlePanorama {
 		}
 		String path = c.titlePanorama.trim().replace('\\', File.separatorChar).replace('/', File.separatorChar);
 		File f = new File(path);
-		return f.isAbsolute() ? f : new File(gameDir(), path);
+		if (f.isAbsolute()) {
+			return f;
+		}
+		File game = gameDir();
+		return game == null ? null : new File(game, path);
 	}
 
 	/** Show {@code folder} behind the title screen (saved). */
 	public static void set(File folder) {
 		ClientConfig c = ArcticClient.config();
-		c.titlePanorama = stored(gameDir(), folder);
+		File game = gameDir();
+		c.titlePanorama = game == null ? folder.getAbsolutePath() : stored(game, folder);
 		choiceChanged();
 		ArcticClient.saveConfig();
 	}
@@ -172,8 +180,19 @@ public final class TitlePanorama {
 
 	/** Selects the title background and starts loading the current choice if needed. */
 	public static Background background() {
-		currentBackground = background(textures, ArcticClient.restyles(), chosen());
+		ClientConfig c = ArcticClient.config();
+		int mode = c == null ? ClientConfig.TITLE_BG_PANORAMA : c.titleBackgroundMode;
+		currentBackground = background(textures, ArcticClient.restyles(), chosen(), mode);
 		return currentBackground;
+	}
+
+	/** Whether menus outside a world show the spinning panorama behind frosted glass. */
+	public static boolean showBehindMenus() {
+		ClientConfig c = ArcticClient.config();
+		return ArcticClient.restyles()
+				&& c != null
+				&& c.menuPanorama
+				&& background() == Background.PANORAMA;
 	}
 
 	/** The decision made before drawing the cube, shared by all of its texture binds. */
@@ -182,6 +201,16 @@ public final class TitlePanorama {
 	}
 
 	static Background background(Textures t, boolean restyles, File selected) {
+		return background(t, restyles, selected, ClientConfig.TITLE_BG_PANORAMA);
+	}
+
+	static Background background(Textures t, boolean restyles, File selected, int mode) {
+		if (mode == ClientConfig.TITLE_BG_BACKDROP && selected == null) {
+			return Background.BACKDROP;
+		}
+		if (mode == ClientConfig.TITLE_BG_VANILLA && selected == null) {
+			return Background.VANILLA;
+		}
 		if (!restyles && selected == null) {
 			return Background.VANILLA;
 		}
@@ -247,7 +276,7 @@ public final class TitlePanorama {
 	/** The finished captures in {@code root} (a game's screenshots/panoramas), newest first. */
 	public static List<File> captures(File root) {
 		List<File> out = new ArrayList<File>();
-		File[] dirs = root.listFiles();
+		File[] dirs = root == null ? null : root.listFiles();
 		if (dirs == null) {
 			return out;
 		}

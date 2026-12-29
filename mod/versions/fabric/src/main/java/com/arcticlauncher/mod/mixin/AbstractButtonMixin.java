@@ -73,7 +73,7 @@ abstract class AbstractButtonMixin {
 	private void arctic$native(int mx, int my, float delta, CallbackInfo ci) {
 	//#endif
 		Object screen = Compat.screen();
-		if (ArcticClient.style() != Style.ARCTIC || screen == null
+		if (!ArcticClient.style().isArctic() || screen == null
 				|| screen.getClass() != TitleScreen.class && screen.getClass() != PauseScreen.class) return;
 		AbstractWidget button = (AbstractWidget) (Object) this;
 		Class<?> type = button.getClass();

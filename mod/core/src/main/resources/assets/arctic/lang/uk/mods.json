@@ -1020,5 +1020,12 @@
   "mods.totem_pop_one": "використав {count} тотем",
   "mods.totem_pop_many": "використав {count} тотемів",
   "mods.totem_died_one": "загинув після {count} тотема",
-  "mods.totem_died_many": "загинув після {count} тотемів"
+  "mods.totem_died_many": "загинув після {count} тотемів",
+  "mods.panorama_night_sky": "Нічне небо",
+  "mods.panorama_bundled": "Вбудований Arctic",
+  "mods.menu_panorama": "Панорама в меню",
+  "mods.menu_panorama_hint": "Обертати панораму за скляними меню поза світом",
+  "mods.custom_accent": "Колір акценту",
+  "mods.custom_accent_reset_row": "Акцент теми",
+  "mods.custom_accent_reset": "Скинути"
 }

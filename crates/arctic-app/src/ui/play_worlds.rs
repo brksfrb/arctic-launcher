@@ -1,6 +1,7 @@
 //! "Worlds" on the Play tab: the instance's most recent singleplayer
 //! worlds with their own icons; a click asks first, then starts the game straight into one.
 
+use std::sync::mpsc::{self, Receiver};
 use std::time::SystemTime;
 
 use arctic_core::launch::QuickPlay;
@@ -37,6 +38,7 @@ pub struct RecentWorlds {
     key: String,
     read_at: f64,
     list: Vec<World>,
+    pending: Option<Receiver<Vec<World>>>,
 }
 
 impl ArcticApp {
@@ -45,10 +47,30 @@ impl ArcticApp {
         let now = ui.input(|i| i.time);
         let saves = self.selected_instance().game_dir(&self.dirs).join("saves");
         let key = saves.display().to_string();
+        if let Some(rx) = &self.recent_worlds.pending
+            && let Ok(found) = rx.try_recv()
+        {
+            self.recent_worlds.list = found;
+            self.recent_worlds.pending = None;
+        }
         if self.recent_worlds.key != key || now - self.recent_worlds.read_at > REFRESH {
+            let switched = self.recent_worlds.key != key;
             self.recent_worlds.key = key;
             self.recent_worlds.read_at = now;
-            self.recent_worlds.list = worlds::list(&saves).into_iter().take(SHOWN).collect();
+            if switched {
+                self.recent_worlds.list.clear();
+            }
+            if self.recent_worlds.pending.is_none() {
+                let (tx, rx) = mpsc::channel();
+                self.recent_worlds.pending = Some(rx);
+                let ctx = ui.ctx().clone();
+                std::thread::spawn(move || {
+                    let found: Vec<World> = worlds::list(&saves).into_iter().take(SHOWN).collect();
+                    if tx.send(found).is_ok() {
+                        ctx.request_repaint();
+                    }
+                });
+            }
         }
         if self.recent_worlds.list.is_empty() {
             return;

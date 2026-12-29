@@ -27,12 +27,21 @@ public final class ClientConfig {
 	public Set<String> hiddenPlayers = new HashSet<String>();
 	/** Menu style id (see {@code Style}). */
 	public String style = "arctic";
+	/** Custom accent RGB/ARGB (0 = use the active style's default accent). */
+	public int customAccent;
 	/** When the launcher's style choice was last applied (its timestamp). */
 	public long styleFromLauncher;
 	/** A captured panorama's folder shown behind the title screen ("" = the default title background). */
 	public String titlePanorama = "";
 	/** When the launcher's title panorama choice was last applied (its timestamp). */
 	public long titlePanoramaFromLauncher;
+	/** Title background preference: 0 = Panorama, 1 = Arctic Night Sky, 2 = Vanilla. */
+	public int titleBackgroundMode;
+	public static final int TITLE_BG_PANORAMA = 0;
+	public static final int TITLE_BG_BACKDROP = 1;
+	public static final int TITLE_BG_VANILLA = 2;
+	/** Show the spinning 360° panorama behind glassy Arctic menus outside a world. */
+	public boolean menuPanorama = true;
 	/** HUD widget id → placement. */
 	public Map<String, HudSlot> hud = new LinkedHashMap<String, HudSlot>();
 	/** Bumped whenever {@link #hud} is replaced or cleared (the HUD keeps its slots looked up until then). Not saved. */
@@ -787,6 +796,9 @@ public final class ClientConfig {
 		if (combatFeedback == null) {
 			combatFeedback = hitMarker || hitSound > 0 || killSound > 0 || lowHealthWarning
 					|| killEffect > 0 || !killSong.isEmpty();
+		}
+		if (titleBackgroundMode < TITLE_BG_PANORAMA || titleBackgroundMode > TITLE_BG_VANILLA) {
+			titleBackgroundMode = TITLE_BG_PANORAMA;
 		}
 	}
 

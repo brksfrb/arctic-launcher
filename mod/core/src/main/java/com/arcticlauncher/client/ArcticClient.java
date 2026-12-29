@@ -229,7 +229,8 @@ public final class ArcticClient {
 	}
 
 	public static Style style() {
-		return Style.byId(config.style);
+		Style base = Style.byId(config.style);
+		return config != null && config.customAccent != 0 ? base.withAccent(config.customAccent) : base;
 	}
 
 	/** Restyle vanilla widgets and replace the title screen. */
@@ -240,7 +241,10 @@ public final class ArcticClient {
 	/** Style for restyled stock Minecraft buttons: the D4 chrome under Arctic, the chosen style otherwise. */
 	public static Style buttonStyle() {
 		Style s = style();
-		return s == Style.ARCTIC ? Style.D4 : s;
+		if (s.isArctic()) {
+			return config != null && config.customAccent != 0 ? Style.D4.withAccent(config.customAccent) : Style.D4;
+		}
+		return s;
 	}
 
 	// ---- Hooks for adapters ----------------------------------------------------

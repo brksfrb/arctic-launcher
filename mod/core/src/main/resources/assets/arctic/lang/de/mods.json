@@ -1020,5 +1020,12 @@
   "mods.totem_pop_one": "hat {count} Totem ausgelöst",
   "mods.totem_pop_many": "hat {count} Totems ausgelöst",
   "mods.totem_died_one": "starb nach {count} Totem",
-  "mods.totem_died_many": "starb nach {count} Totems"
+  "mods.totem_died_many": "starb nach {count} Totems",
+  "mods.panorama_night_sky": "Nachthimmel",
+  "mods.panorama_bundled": "Arctic-Standard",
+  "mods.menu_panorama": "Menü-Panorama",
+  "mods.menu_panorama_hint": "Dreht das Panorama hinter Glasmenüs außerhalb einer Welt",
+  "mods.custom_accent": "Akzentfarbe",
+  "mods.custom_accent_reset_row": "Design-Akzent",
+  "mods.custom_accent_reset": "Zurücksetzen"
 }

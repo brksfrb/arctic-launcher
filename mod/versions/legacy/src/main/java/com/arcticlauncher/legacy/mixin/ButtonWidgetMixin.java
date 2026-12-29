@@ -58,7 +58,7 @@ abstract class ButtonWidgetMixin implements com.arcticlauncher.legacy.LegacyButt
 	private void arctic$native(MinecraftClient mc, int mx, int my, CallbackInfo ci) {
 	//#endif
 		Object screen = mc.currentScreen;
-		if (ArcticClient.style() != Style.ARCTIC || screen == null
+		if (!ArcticClient.style().isArctic() || screen == null
 				|| screen.getClass() != TitleScreen.class && screen.getClass() != GameMenuScreen.class) return;
 		ButtonWidget button = (ButtonWidget) (Object) this;
 		if (button.getClass() != ButtonWidget.class || !button.visible) return;

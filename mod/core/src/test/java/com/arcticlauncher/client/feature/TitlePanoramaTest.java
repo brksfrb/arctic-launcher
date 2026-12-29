@@ -121,4 +121,24 @@ class TitlePanoramaTest {
 		TitlePanorama.fromLauncher(c, null, 300);
 		assertEquals(200, c.titlePanoramaFromLauncher);
 	}
+
+	@Test
+	void backgroundModeSwitchesBetweenPanoramaNightSkyAndVanilla() {
+		TitlePanorama.Textures ready = new TitlePanorama.Textures() {
+			@Override
+			public boolean ready(File folder, int generation) {
+				return true;
+			}
+
+			@Override
+			public boolean failed(int generation) {
+				return false;
+			}
+		};
+		assertEquals(TitlePanorama.Background.PANORAMA, TitlePanorama.background(ready, true, null, ClientConfig.TITLE_BG_PANORAMA));
+		assertEquals(TitlePanorama.Background.BACKDROP, TitlePanorama.background(ready, true, null, ClientConfig.TITLE_BG_BACKDROP));
+		assertEquals(TitlePanorama.Background.VANILLA, TitlePanorama.background(ready, true, null, ClientConfig.TITLE_BG_VANILLA));
+		File picked = new File(dir.toFile(), "capture");
+		assertEquals(TitlePanorama.Background.PANORAMA, TitlePanorama.background(ready, true, picked, ClientConfig.TITLE_BG_VANILLA));
+	}
 }

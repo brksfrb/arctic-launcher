@@ -4,6 +4,7 @@ import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.CapsLock.Context;
 import com.arcticlauncher.client.Keys;
 import com.arcticlauncher.client.MenuKey;
+import com.arcticlauncher.client.feature.TitlePanorama;
 import com.arcticlauncher.client.gfx.Backdrop;
 import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
@@ -181,7 +182,7 @@ public abstract class Page {
 
 	protected boolean arcticMenuChrome() { return false; }
 
-	public final boolean arcticMenu() { return arcticMenuChrome() && style() == Style.ARCTIC; }
+	public final boolean arcticMenu() { return arcticMenuChrome() && style().isArctic(); }
 
 	public void render(Gfx g, int mx, int my) {
 		boolean themed = arcticMenu();
@@ -189,7 +190,7 @@ public abstract class Page {
 		Draw.fancy = ArcticClient.config().fancy || themed && Draw.TEST_MENU_FANCY;
 		boolean previousText = g.menuText(themed && Draw.TEST_MENU_FANCY);
 		try {
-			renderPage(g, mx, my, themed ? Style.D4 : style(), themed);
+			renderPage(g, mx, my, themed ? ArcticClient.buttonStyle() : style(), themed);
 		} finally {
 			g.menuText(previousText);
 			Draw.fancy = previousEdges;
@@ -199,7 +200,13 @@ public abstract class Page {
 	private void renderPage(Gfx g, int mx, int my, Style s, boolean themed) {
 		Hints.frame(mx, my);
 		if (ownBackground()) {
-			Backdrop.render(g, s);
+			if (themed && TitlePanorama.showBehindMenus() && ArcticClient.platform().hasMenuPanorama()) {
+				Backdrop.veil(g, s);
+			} else {
+				Backdrop.render(g, s);
+			}
+		} else if (themed && dimWorld()) {
+			Backdrop.worldVeil(g, s);
 		}
 		float open = openProgress();
 		float closed = closingAt == 0 ? 0f : Math.min(1f, (System.nanoTime() - closingAt) / (float) CLOSE_NANOS);

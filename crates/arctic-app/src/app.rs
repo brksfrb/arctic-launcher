@@ -33,8 +33,8 @@ use crate::theme::{self, Palette};
 use crate::toasts::{Kind, ToastAction, Toasts};
 use crate::ui::{InstancesUi, ProfileDialog};
 use crate::{t, tf};
-/// Animated backgrounds redraw about 30 times a second.
-const BACKDROP_FRAME: Duration = Duration::from_millis(33);
+/// Animated backgrounds redraw about 20 times a second (smooth drift without saturating Wayland/GL).
+const BACKDROP_FRAME: Duration = Duration::from_millis(50);
 
 #[derive(Default)]
 pub(crate) struct BackdropClock {

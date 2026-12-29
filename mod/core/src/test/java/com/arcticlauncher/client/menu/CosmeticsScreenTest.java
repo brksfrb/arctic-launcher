@@ -155,7 +155,7 @@ class CosmeticsScreenTest {
 					pictures.put((String) args[0], ((int[]) args[1]).clone());
 					return "dyn:" + args[0];
 				case "registerTexture":
-					looks.textureReady((String) args[0], 1);
+					ArcticClient.looks().textureReady((String) args[0], 1);
 					return null;
 				default:
 					Class<?> type = method.getReturnType();
@@ -254,6 +254,12 @@ class CosmeticsScreenTest {
 			}
 		}
 		return out;
+	}
+
+	private static String cardName(Widget card) throws Exception {
+		Field f = card.getClass().getSuperclass().getDeclaredField("name");
+		f.setAccessible(true);
+		return (String) f.get(card);
 	}
 
 	private static boolean worn(Widget card) throws Exception {
@@ -368,5 +374,93 @@ class CosmeticsScreenTest {
 	void pictureNamesAreSafeTextureNames() {
 		assertEquals("item/frost_wings-2", CosmeticsTab.textureName("item/frost_wings-2"));
 		assertEquals("skin/ab12_", CosmeticsTab.textureName("skin/AB12:"));
+	}
+
+	@Test
+	void localSkinChangerWorksWithoutArcticSessionAndSupportsArmModelSwitch() throws Exception {
+		UUID offline = UUID.nameUUIDFromBytes("OfflinePlayer:Alex".getBytes(StandardCharsets.UTF_8));
+		assertTrue(Looks.isOfflineUuid(offline));
+		assertFalse(Looks.isOfflineUuid(ME));
+
+		looks.useSession(null);
+		byte[] skin = png(64, 64, 0xFF3399FF);
+		looks.applyLocalSkin(skin, false);
+		assertNotNull(looks.myLook());
+		assertNotNull(looks.myLook().skin);
+		assertFalse(looks.myLook().slim);
+
+		looks.setLocalArmModel(true);
+		assertTrue(looks.myLook().slim);
+
+		looks.clearLocalSkin();
+		assertFalse(looks.signedIn());
+	}
+
+	@Test
+	void skinsTabShowsAccountBannerFlipAndChangeSkinButton() throws Exception {
+		CosmeticsTab.section = Wardrobe.SKINS;
+		Page page = Menus.page(MenuFrame.COSMETICS);
+		page.init(960, 504);
+		frames(page, () -> drawn.contains("dyn:doll"));
+		assertTrue(texts.contains(com.arcticlauncher.client.Lang.t("looks.flip_view")), "flip button shown: " + texts);
+		assertTrue(texts.contains(com.arcticlauncher.client.Lang.t("looks.change_skin")), "change skin button shown: " + texts);
+		assertEquals(com.arcticlauncher.client.Lang.t("looks.minecraft_skin"), cardName(cards(page).get(0)));
+		assertFalse(looks.isOfflineAccount(), "v4 UUID + online session auto-detected as Microsoft");
+	}
+
+	@Test
+	void autoDetectsOfflineSessionAndRoutesAccordingly() throws Exception {
+		assertTrue(Looks.isStandardSkinSize(png(64, 64, 0xFF3399FF)));
+		assertTrue(Looks.isStandardSkinSize(png(64, 32, 0xFF3399FF)));
+		assertFalse(Looks.isStandardSkinSize(png(128, 128, 0xFF3399FF)));
+
+		UUID offlineId = UUID.nameUUIDFromBytes("OfflinePlayer:OfflineHero".getBytes(StandardCharsets.UTF_8));
+		Platform offlinePlatform = (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(), new Class<?>[] {Platform.class}, (proxy, method, args) -> {
+			switch (method.getName()) {
+				case "playerId":
+					return offlineId;
+				case "playerName":
+					return "OfflineHero";
+				case "offlineSession":
+					return true;
+				case "pixels":
+					pictures.put((String) args[0], ((int[]) args[1]).clone());
+					return "dyn:" + args[0];
+				case "registerTexture":
+					ArcticClient.looks().textureReady((String) args[0], 1);
+					return null;
+				default:
+					Class<?> type = method.getReturnType();
+					if (type == boolean.class) return false;
+					if (type == int.class) return 0;
+					if (type == long.class) return 0L;
+					if (type == float.class) return 0f;
+					if (type == double.class) return 0d;
+					return null;
+			}
+		});
+		field("platform").set(null, offlinePlatform);
+		Looks offlineLooks = new Looks(offlinePlatform, ArcticClient.config(), "http://127.0.0.1:" + server.getAddress().getPort(), null);
+		field("looks").set(null, offlineLooks);
+		try {
+			assertTrue(offlineLooks.isOfflineAccount());
+			CosmeticsTab.section = Wardrobe.SKINS;
+			Page page = Menus.page(MenuFrame.COSMETICS);
+			page.init(960, 504);
+			frames(page, () -> drawn.contains("dyn:doll"));
+			assertEquals(com.arcticlauncher.client.Lang.t("looks.default_skin"), cardName(cards(page).get(0)));
+			assertTrue(texts.contains(com.arcticlauncher.client.Lang.t("looks.skin_mode_local")), "Offline local banner shown: " + texts);
+
+			byte[] hd = png(128, 128, 0xFF44AAFF);
+			offlineLooks.applySkinForActiveAccount("Hero", hd, true, null);
+			assertNotNull(offlineLooks.myLook());
+			assertTrue(offlineLooks.myLook().slim);
+		} finally {
+			for (String name : new String[] {"worker", "lookupWorker", "textureWorker"}) {
+				Field f = Looks.class.getDeclaredField(name);
+				f.setAccessible(true);
+				((ExecutorService) f.get(offlineLooks)).shutdownNow();
+			}
+		}
 	}
 }

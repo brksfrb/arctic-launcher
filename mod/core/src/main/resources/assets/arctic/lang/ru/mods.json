@@ -1020,5 +1020,12 @@
   "mods.totem_pop_one": "использовал {count} тотем",
   "mods.totem_pop_many": "использовал {count} тотемов",
   "mods.totem_died_one": "погиб после {count} тотема",
-  "mods.totem_died_many": "погиб после {count} тотемов"
+  "mods.totem_died_many": "погиб после {count} тотемов",
+  "mods.panorama_night_sky": "Ночное небо",
+  "mods.panorama_bundled": "Встроенный Arctic",
+  "mods.menu_panorama": "Панорама в меню",
+  "mods.menu_panorama_hint": "Вращать панораму за стеклянными меню вне мира",
+  "mods.custom_accent": "Цвет акцента",
+  "mods.custom_accent_reset_row": "Акцент темы",
+  "mods.custom_accent_reset": "Сбросить"
 }

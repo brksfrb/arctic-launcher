@@ -2053,6 +2053,15 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public String minecraftAccessToken() {
+		if (offlineSession()) {
+			return null;
+		}
+		String token = mc().getSession().getAccessToken();
+		return token == null || token.isEmpty() || "0".equals(token) ? null : token;
+	}
+
+	@Override
 	public String playerName() {
 		return mc().getSession().getUsername();
 	}

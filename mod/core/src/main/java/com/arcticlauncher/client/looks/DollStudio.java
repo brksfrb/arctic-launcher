@@ -161,6 +161,15 @@ public final class DollStudio {
 	private float drawnZoom;
 	private long drawnAt;
 
+	/** Drop the cached Mojang profile skin so it reloads after a skin upload. */
+	public void invalidateOwnMojangSkin() {
+		synchronized (thumbs) {
+			mojang = new MojangSkin();
+			thumbs.remove(OWN_SKIN);
+		}
+		drawnSpec = null;
+	}
+
 	/** Decoded textures by hash; {@link #MISSING} for one that failed (asked again later). */
 	private final Map<String, Pixels> textures = new ConcurrentHashMap<String, Pixels>();
 	private final Map<String, Long> failed = new ConcurrentHashMap<String, Long>();
@@ -438,11 +447,48 @@ public final class DollStudio {
 		} else {
 			r.shrinkDrawnInto(buffers[target], factor);
 		}
+		if (zoom <= 1.25f) {
+			paintStudioShadow(buffers[target], w, h, zoom);
+		}
 		synchronized (lock) {
 			sizes[target][0] = w;
 			sizes[target][1] = h;
 			finished = target;
 			serial++;
+		}
+	}
+
+	/** Soft studio floor shadow behind transparent pixels under the standing player. */
+	private static void paintStudioShadow(int[] argb, int w, int h, float zoom) {
+		if (w < 16 || h < 16) {
+			return;
+		}
+		float cx = w * 0.5f;
+		float cy = h * (0.875f + (zoom - 1f) * 0.14f);
+		float rx = Math.max(8f, Math.min(w, h) * 0.19f * zoom);
+		float ry = Math.max(3f, rx * 0.28f);
+		int y0 = Math.max(0, (int) Math.floor(cy - ry));
+		int y1 = Math.min(h - 1, (int) Math.ceil(cy + ry));
+		int x0 = Math.max(0, (int) Math.floor(cx - rx));
+		int x1 = Math.min(w - 1, (int) Math.ceil(cx + rx));
+		for (int py = y0; py <= y1; py++) {
+			float ny = (py - cy) / ry;
+			float ny2 = ny * ny;
+			if (ny2 >= 1f) continue;
+			for (int px = x0; px <= x1; px++) {
+				int idx = py * w + px;
+				if ((argb[idx] >>> 24) >= 250) continue;
+				float nx = (px - cx) / rx;
+				float d2 = nx * nx + ny2;
+				if (d2 >= 1f) continue;
+				float falloff = 1f - d2;
+				int shadowAlpha = Math.round(falloff * falloff * 82f);
+				if (shadowAlpha <= 0) continue;
+				int existingA = argb[idx] >>> 24;
+				if (existingA == 0) {
+					argb[idx] = (shadowAlpha << 24) | 0x050C18;
+				}
+			}
 		}
 	}
 

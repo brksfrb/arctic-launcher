@@ -19,8 +19,8 @@ import com.arcticlauncher.client.Lang;
  */
 final class TabPage extends Page {
 	@Override protected boolean arcticMenuChrome() { return true; }
-	private static final int ICON = 16;
-	private static final int SWITCH_W = 44;
+	private static final int ICON = 18;
+	private static final int SWITCH_W = 48;
 
 	private final MenuTab tab;
 	/** The mod this page belongs to (its switch shows in the header), or null. */
@@ -77,12 +77,12 @@ final class TabPage extends Page {
 			// From one sidebar page to another, Back still leads to the list (not through each page).
 			if (!id.equals(sidebarPage())) Menus.open(id, back != null ? back : new ModsScreen());
 		});
-		bodyTop = rows + 3;
+		bodyTop = rows + 6;
 		add(new Button("<", () -> ArcticClient.platform().openPage(back != null ? back : new ModsScreen())))
-				.bounds(frame.content, frame.top, 16, 16);
+				.bounds(frame.content, frame.top, 18, 18);
 		if (mod != null && mod.hasSwitch()) {
 			add(new Toggle("", null, Form.binding(mod::on, mod::setOn)))
-					.bounds(frame.end() - SWITCH_W, frame.top, SWITCH_W, 16);
+					.bounds(frame.end() - SWITCH_W, frame.top, SWITCH_W, 18);
 		}
 		shownState = tab.state();
 		int top = contentTop();

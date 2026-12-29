@@ -245,8 +245,12 @@ fn main() {
     }
 }
 
-// The relaxed config already allows any acceleration (eframe's Preferred
-// default). NativeOptions has no hook for selecting a desktop GL version.
+// On Linux (Wayland/NVIDIA especially), compositor presentation already prevents tearing while
+// blocking EGL vsync swaps can stall winit ping responses ("is not responding").
+#[cfg(target_os = "linux")]
+const GRAPHICS_STEPS: [(&str, u8, bool); 2] =
+    [("default", 24, false), ("reduced framebuffer", 0, false)]; // i18n-ignore: log label
+#[cfg(not(target_os = "linux"))]
 const GRAPHICS_STEPS: [(&str, u8, bool); 2] =
     [("default", 24, true), ("reduced framebuffer", 0, false)]; // i18n-ignore: log label
 

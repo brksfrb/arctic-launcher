@@ -833,7 +833,7 @@ final class FriendsTab {
 		}
 		boolean over = mx >= x && mx < x + w && my >= y && my < y + r.h && my >= listTop && my < listBottom;
 		// The Mods grid's card: same fill, rounding and hover.
-		int base = s == Style.D4 ? D4_CARD : Draw.alpha(s.button, 0.7f);
+		int base = s.menuChrome ? D4_CARD : Draw.alpha(s.button, 0.7f);
 		Skin.outlined(g, x, y, x + w, y + r.h, 2, Draw.mix(base, s.buttonHover, over ? 0.45f : 0f),
 				Draw.mix(s.border, s.accent, over ? 0.25f : 0f));
 		int hx = x + 6;
@@ -843,7 +843,7 @@ final class FriendsTab {
 			Social.Friend f = r.friend;
 			drawHead(g, s, social, f.name, f.uuid, hx, hy);
 			int dot = f.inGame ? IN_GAME : f.online ? s.accent : OFFLINE;
-			Draw.disc(g, hx + HEAD - 1, hy + HEAD - 1, DOT + 1, (s == Style.D4 ? D4_CARD : Draw.mix(s.button, s.panel, 0.5f)) | 0xFF000000);
+			Draw.disc(g, hx + HEAD - 1, hy + HEAD - 1, DOT + 1, (s.menuChrome ? D4_CARD : Draw.mix(s.button, s.panel, 0.5f)) | 0xFF000000);
 			Draw.disc(g, hx + HEAD - 1, hy + HEAD - 1, DOT, dot);
 			int room = w - (textX - x) - actionsW - 12;
 			g.text(Draw.fit(g, f.name, room, textX, y + 6), textX, y + 6, s.text, false);
@@ -1045,7 +1045,7 @@ final class FriendsTab {
 					int bw = tw + 10;
 					int bx = mine ? right - bw : left;
 					y -= bh;
-					int fill = mine ? Draw.alpha(s.accent, 0.16f) : s == Style.D4 ? D4_CARD : Draw.alpha(s.button, 0.7f);
+					int fill = mine ? Draw.alpha(s.accent, 0.16f) : s.menuChrome ? D4_CARD : Draw.alpha(s.button, 0.7f);
 					Skin.outlined(g, bx, y, bx + bw, y + bh, 2, fill, mine ? Draw.alpha(s.accent, 0.5f) : s.border);
 					for (int l = 0; l < lines.size(); l++) {
 						g.text(lines.get(l), bx + 5, y + 3 + l * LINE, s.text, false);

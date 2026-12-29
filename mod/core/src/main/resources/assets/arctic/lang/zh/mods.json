@@ -1020,5 +1020,12 @@
   "mods.totem_pop_one": "触发了 {count} 个图腾",
   "mods.totem_pop_many": "触发了 {count} 个图腾",
   "mods.totem_died_one": "在触发 {count} 个图腾后死亡",
-  "mods.totem_died_many": "在触发 {count} 个图腾后死亡"
+  "mods.totem_died_many": "在触发 {count} 个图腾后死亡",
+  "mods.panorama_night_sky": "夜空",
+  "mods.panorama_bundled": "内置 Arctic",
+  "mods.menu_panorama": "菜单全景",
+  "mods.menu_panorama_hint": "在世界外于玻璃菜单后方旋转全景背景",
+  "mods.custom_accent": "强调色",
+  "mods.custom_accent_reset_row": "主题默认强调色",
+  "mods.custom_accent_reset": "重置"
 }

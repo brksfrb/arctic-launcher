@@ -37,8 +37,8 @@ public class Toggle extends Widget {
 		if (hover > 0f) {
 			Draw.round(g, x, y, x + w, y + h, 2, Draw.alpha(s.buttonHover, 0.5f * hover));
 		}
-		int switchWidth = s == Style.D4 ? 28 : SWITCH_W;
-		int switchHeight = s == Style.D4 ? 14 : SWITCH_H;
+		int switchWidth = s.menuChrome ? 28 : SWITCH_W;
+		int switchHeight = s.menuChrome ? 14 : SWITCH_H;
 		int textRoom = w - switchWidth - 10;
 		boolean twoLines = hint != null && !hint.isEmpty() && h >= 22;
 		int ty = twoLines ? y + (h - 19) / 2 : y + (h - 8) / 2;

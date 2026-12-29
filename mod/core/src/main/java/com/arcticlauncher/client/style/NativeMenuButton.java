@@ -26,7 +26,7 @@ public final class NativeMenuButton {
 		float dt = lastFrame == 0 ? 0 : Math.min(0.08f, (now - lastFrame) / 1e9f);
 		lastFrame = now;
 		hover += ((over ? 1f : 0f) - hover) * Math.min(1f, dt * 14f);
-		Style s = Style.D4;
+		Style s = com.arcticlauncher.client.ArcticClient.buttonStyle();
 		boolean fancy = Draw.TEST_MENU_FANCY;
 		boolean previousText = g.menuText(fancy);
 		boolean previousEdges = Draw.fancy;
@@ -56,7 +56,7 @@ public final class NativeMenuButton {
 		float dt = lastFrame == 0 ? 0 : Math.min(0.08f, (now - lastFrame) / 1e9f);
 		lastFrame = now;
 		hover += ((over ? 1f : 0f) - hover) * Math.min(1f, dt * 14f);
-		Style s = Style.D4;
+		Style s = com.arcticlauncher.client.ArcticClient.buttonStyle();
 		boolean previousEdges = Draw.fancy;
 		Draw.fancy = com.arcticlauncher.client.ArcticClient.config().fancy || Draw.TEST_MENU_FANCY;
 		try {

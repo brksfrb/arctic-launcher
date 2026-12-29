@@ -1020,5 +1020,12 @@
   "mods.totem_pop_one": "gebruikte {count} totem",
   "mods.totem_pop_many": "gebruikte {count} totems",
   "mods.totem_died_one": "stierf na {count} totem",
-  "mods.totem_died_many": "stierf na {count} totems"
+  "mods.totem_died_many": "stierf na {count} totems",
+  "mods.panorama_night_sky": "Nachthemel",
+  "mods.panorama_bundled": "Arctic-standaard",
+  "mods.menu_panorama": "Menupanorama",
+  "mods.menu_panorama_hint": "Draai het panorama achter glazen menu's buiten een wereld",
+  "mods.custom_accent": "Accentkleur",
+  "mods.custom_accent_reset_row": "Thema-accent",
+  "mods.custom_accent_reset": "Herstellen"
 }

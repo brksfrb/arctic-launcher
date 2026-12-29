@@ -1020,5 +1020,12 @@
   "mods.totem_pop_one": "a utilisé {count} totem",
   "mods.totem_pop_many": "a utilisé {count} totems",
   "mods.totem_died_one": "est mort après {count} totem",
-  "mods.totem_died_many": "est mort après {count} totems"
+  "mods.totem_died_many": "est mort après {count} totems",
+  "mods.panorama_night_sky": "Ciel nocturne",
+  "mods.panorama_bundled": "Arctic intégré",
+  "mods.menu_panorama": "Panorama des menus",
+  "mods.menu_panorama_hint": "Fait tourner le panorama derrière les menus hors d'un monde",
+  "mods.custom_accent": "Couleur d'accent",
+  "mods.custom_accent_reset_row": "Accent du thème",
+  "mods.custom_accent_reset": "Réinitialiser"
 }

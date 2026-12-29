@@ -1020,5 +1020,12 @@
   "mods.totem_pop_one": "がトーテムを {count} 回発動しました",
   "mods.totem_pop_many": "がトーテムを {count} 回発動しました",
   "mods.totem_died_one": "がトーテム {count} 回発動後に死亡しました",
-  "mods.totem_died_many": "がトーテム {count} 回発動後に死亡しました"
+  "mods.totem_died_many": "がトーテム {count} 回発動後に死亡しました",
+  "mods.panorama_night_sky": "夜空",
+  "mods.panorama_bundled": "Arctic標準",
+  "mods.menu_panorama": "メニューパノラマ",
+  "mods.menu_panorama_hint": "ワールド外のガラスメニュー背面でパノラマを回転",
+  "mods.custom_accent": "アクセントカラー",
+  "mods.custom_accent_reset_row": "テーマのアクセント",
+  "mods.custom_accent_reset": "リセット"
 }

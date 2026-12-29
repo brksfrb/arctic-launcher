@@ -251,6 +251,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return false;
 	}
 
+	/** Active Microsoft/Minecraft access token when signed into Mojang, or null offline. */
+	default String minecraftAccessToken() {
+		return null;
+	}
+
 	/**
 	 * Play as another account from now on (outside a world). Returns why it
 	 * couldn't, or null when done.
@@ -555,6 +560,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 
 	/** The Dynamic FOV switches work on this version. */
 	default boolean dynamicFovWorks() {
+		return false;
+	}
+
+	/** Non-title screens (Mods, Cosmetics, Settings) render a spinning panorama behind them. */
+	default boolean hasMenuPanorama() {
 		return false;
 	}
 

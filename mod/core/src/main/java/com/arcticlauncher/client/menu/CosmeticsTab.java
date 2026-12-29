@@ -9,6 +9,7 @@ import java.util.Map;
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Keys;
 import com.arcticlauncher.client.Lang;
+import com.arcticlauncher.client.feature.FilePicker;
 import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
 import com.arcticlauncher.client.looks.DollStudio;
@@ -37,10 +38,10 @@ import com.arcticlauncher.client.ui.Widget;
  * ({@link Looks#apply}) and shows at once.
  */
 final class CosmeticsTab implements MenuTab {
-	private static final int GAP = 4;
-	private static final int CHIP_H = 15;
-	private static final int ROW_H = 16;
-	private static final int CARD_MIN = 62;
+	private static final int GAP = 5;
+	private static final int CHIP_H = 17;
+	private static final int ROW_H = 18;
+	private static final int CARD_MIN = 68;
 	private static final int ERROR = 0xFFFF7A85;
 	private static final long TOAST_MS = 6000;
 	/** The player turns by itself this long after it was last dragged (as in the launcher). */
@@ -85,6 +86,10 @@ final class CosmeticsTab implements MenuTab {
 	private volatile List<File> found;
 	private volatile boolean finding;
 	private int foundSerial;
+	private String previewSkinPath;
+	private String previewSkinHash;
+	private boolean previewSkinSlim;
+	private boolean previewSkinStandard;
 
 	/** What the card under the mouse would make you look like (this frame), and its name. */
 	private DollStudio.Spec trying;
@@ -101,6 +106,10 @@ final class CosmeticsTab implements MenuTab {
 		searchBox.text(search);
 		searchBox.onChange(() -> search = searchBox.text());
 		nameBox.onChange(() -> addProblem = null);
+		pathBox.onChange(() -> {
+			addProblem = null;
+			refreshSkinPreview();
+		});
 	}
 
 	@Override
@@ -141,6 +150,9 @@ final class CosmeticsTab implements MenuTab {
 			}
 			looks.refreshOwn();
 			ArcticClient.launcherSkins().refresh();
+			if (ArcticClient.accounts() != null) {
+				ArcticClient.accounts().refresh();
+			}
 			seenFailure = looks.failure() == null ? 0 : looks.failure().serial;
 		}
 		this.left = x;
@@ -158,6 +170,9 @@ final class CosmeticsTab implements MenuTab {
 		} else if (GalleryView.SECTION.equals(section)) {
 			gallery.build(host, x, y, listW, bottom);
 		} else {
+			if (Wardrobe.SKINS.equals(section)) {
+				y = skinBanner(host, x, y, listW);
+			}
 			y = tools(host, x, y, listW);
 			Scroll scroll = host.scroll(x, y, x + listW - 6, bottom);
 			int end;
@@ -175,12 +190,21 @@ final class CosmeticsTab implements MenuTab {
 		if (previewW > 0) {
 			// Last, so the cards have said what is pointed at by the time it is drawn.
 			host.add(preview).bounds(x + w - previewW, top, previewW, bottom - top);
-			int bx = x + w - 4;
-			int by = bottom - 4 - 13;
-			host.add(new Button("+", () -> zoom = Math.min(MAX_ZOOM, zoom * 1.25f))).bounds(bx - 13, by, 13, 13);
-			host.add(new Button("-", () -> zoom = Math.max(MIN_ZOOM, zoom / 1.25f))).bounds(bx - 28, by, 13, 13);
+			int bx = x + w - 5;
+			int by = bottom - 5 - 15;
+			host.add(new Button("+", () -> zoom = Math.min(MAX_ZOOM, zoom * 1.25f))).bounds(bx - 15, by, 15, 15);
+			host.add(new Button("-", () -> zoom = Math.max(MIN_ZOOM, zoom / 1.25f))).bounds(bx - 32, by, 15, 15);
 			if (previewW >= 110) {
-				host.add(new Button(Lang.t("looks.reset"), CosmeticsTab::resetView)).bounds(x + w - previewW + 4, by, Math.min(40, previewW - 40), 13);
+				String resetLabel = Lang.t("looks.reset");
+				String flipLabel = Lang.t("looks.flip_view");
+				int px0 = x + w - previewW + 5;
+				int room = Math.max(36, previewW - 46);
+				int resetW = Math.min(Math.max(38, room / 2), textWidth(resetLabel) + 10);
+				int flipW = Math.min(room - resetW - 3, Math.max(32, textWidth(flipLabel) + 10));
+				host.add(new Button(resetLabel, CosmeticsTab::resetView)).bounds(px0, by, resetW, 15);
+				if (flipW >= 26) {
+					host.add(new Button(flipLabel, CosmeticsTab::flipView)).bounds(px0 + resetW + 3, by, flipW, 15);
+				}
 			}
 		}
 	}
@@ -190,6 +214,13 @@ final class CosmeticsTab implements MenuTab {
 		pitch = START_PITCH;
 		zoom = 1f;
 		Preview.draggedAt = 0;
+	}
+
+	private static void flipView() {
+		double turn = ((yaw - START_YAW) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+		boolean facingBack = turn > Math.PI * 0.5 && turn < Math.PI * 1.5;
+		yaw = START_YAW + (facingBack ? 0f : (float) Math.PI);
+		Preview.draggedAt = System.currentTimeMillis();
 	}
 
 	/** The tabs, as many to a row as fit; returns where the content starts. */
@@ -265,9 +296,21 @@ final class CosmeticsTab implements MenuTab {
 				armsW = Math.min(armsW, w - 6);
 			}
 			int half = (armsW - 2) / 2;
-			// The arm model of an Arctic skin is yours to pick; the Minecraft skin's is Mojang's.
-			Button classic = new Button(Lang.t("looks.classic_arms"), () -> looks.apply(LookEdit.skin(mine.skin, false)));
-			Button slimArms = new Button(Lang.t("looks.slim_arms"), () -> looks.apply(LookEdit.skin(mine.skin, true)));
+			// Both signed-in and offline local sessions can switch Classic vs Slim arms.
+			Button classic = new Button(Lang.t("looks.classic_arms"), () -> {
+				if (looks.signedIn()) {
+					looks.apply(LookEdit.skin(mine.skin, false));
+				} else {
+					looks.setLocalArmModel(false);
+				}
+			});
+			Button slimArms = new Button(Lang.t("looks.slim_arms"), () -> {
+				if (looks.signedIn()) {
+					looks.apply(LookEdit.skin(mine.skin, true));
+				} else {
+					looks.setLocalArmModel(true);
+				}
+			});
 			host.add(classic.selected(!slim).enabled(own)).bounds(ax, ay, half, ROW_H);
 			host.add(slimArms.selected(slim).enabled(own)).bounds(ax + half + 2, ay, half, ROW_H);
 			if (ay != y) {
@@ -275,6 +318,42 @@ final class CosmeticsTab implements MenuTab {
 			}
 		}
 		return y + ROW_H + 5;
+	}
+
+	private int skinBanner(final Host host, int x, int y, int w) {
+		final Looks looks = ArcticClient.looks();
+		final LauncherSkins library = ArcticClient.launcherSkins();
+		final boolean offline = looks.isOfflineAccount();
+		final String player = ArcticClient.platform().playerName();
+		final String kind = Lang.t(offline ? "accounts.offline" : "accounts.microsoft");
+		final String badge = player == null || player.isEmpty() ? kind : kind + " · " + player;
+		final boolean hasMojangSync = !offline && (library.available() || ArcticClient.platform().minecraftAccessToken() != null);
+		final String detail = offline
+				? Lang.t(looks.signedIn() || library.available() ? "looks.skin_mode_offline" : "looks.skin_mode_local")
+				: Lang.t(hasMojangSync ? "looks.skin_mode_microsoft" : looks.signedIn() ? "looks.skin_mode_arctic" : "looks.skin_mode_local");
+		final int boxW = w - 6;
+		final int uploadW = Math.min(110, Math.max(66, boxW / 3));
+		host.add(new Widget() {
+			@Override
+			protected void draw(Gfx g, Style s, int mx, int my, float dt) {
+				Skin.inset(g, s, x, y, x + w, y + h);
+				int textRoom = Math.max(40, w - 12);
+				String b = Draw.fit(g, badge, textRoom);
+				g.text(b, x + 6, y + 3, s.accent, false);
+				int bw = g.textWidth(b);
+				if (textRoom - bw > 36) {
+					g.text(Draw.fit(g, detail, textRoom - bw - 8), x + 6 + bw + 8, y + 3, s.muted, false);
+				}
+			}
+		}).bounds(x, y, boxW - uploadW - GAP, ROW_H);
+		host.add(new Button(Lang.t("looks.change_skin"), () -> {
+			adding = true;
+			addProblem = null;
+			findFiles();
+			refreshSkinPreview();
+			host.rebuild();
+		}).primary()).bounds(x + boxW - uploadW, y, uploadW, ROW_H);
+		return y + ROW_H + GAP;
 	}
 
 	private int columns(int w) {
@@ -313,8 +392,8 @@ final class CosmeticsTab implements MenuTab {
 		String worn = mine == null ? null : mine.skin;
 		List<Card> cards = new ArrayList<Card>();
 		boolean typed = !search.trim().isEmpty();
-		// Your Minecraft skin: what everyone sees while no Arctic skin is worn.
-		String own = Lang.t("looks.minecraft_skin");
+		// On offline accounts clearing a custom Arctic skin returns to the default Steve/Alex skin.
+		String own = Lang.t(looks.isOfflineAccount() ? "looks.default_skin" : "looks.minecraft_skin");
 		if (Wardrobe.matches(own, search) && (!equippedOnly || worn == null)) {
 			cards.add(new Card(own, null, worn == null, Card.SKIN, DollStudio.OWN_SKIN, DollStudio.Spec.skin(null, false)) {
 				@Override
@@ -330,8 +409,10 @@ final class CosmeticsTab implements MenuTab {
 					if (library.available()) {
 						looks.showMeanwhile(LookEdit.noSkin());
 						library.wear(null);
-					} else {
+					} else if (looks.signedIn()) {
 						looks.apply(LookEdit.noSkin());
+					} else {
+						looks.clearLocalSkin();
 					}
 				}
 			});
@@ -422,14 +503,34 @@ final class CosmeticsTab implements MenuTab {
 		t.start();
 	}
 
-	/** "Add skin": a name (required), the file (picked from the ones found, or its path typed), the arm model. */
+	/** "Add skin": a name (required), the file (picked with Browse, clicked from found files, or typed), the arm model. */
 	private void addForm(final Host host, int x, int y, int w, int bottom) {
 		int fw = Math.min(w - 6, 260);
 		host.add(new Label(Lang.t("looks.add_skin"), Label.Kind.TEXT)).bounds(x, y, fw, 10);
 		y += 13;
 		host.add(nameBox).bounds(x, y, fw, ROW_H);
 		y += ROW_H + 3;
-		host.add(pathBox).bounds(x, y, fw, ROW_H);
+		int browseW = Math.min(64, Math.max(46, fw / 4));
+		host.add(pathBox).bounds(x, y, fw - browseW - GAP, ROW_H);
+		final File gameDir = ArcticClient.platform().configDir() == null ? null : ArcticClient.platform().configDir().getParentFile();
+		host.add(new Button(Lang.t("looks.browse"), () -> FilePicker.pickFile(
+				Lang.t("looks.pick_skin_file"),
+				Lang.t("looks.png_skin_files"),
+				SkinFiles.initialBrowseDir(gameDir),
+				new String[] {"png"},
+				chosen -> {
+					pathBox.text(chosen.getPath());
+					if (nameBox.text().trim().isEmpty()) {
+						nameBox.text(SkinFiles.nameOf(chosen));
+					}
+					addProblem = null;
+					refreshSkinPreview();
+					host.rebuild();
+				},
+				() -> {
+					addProblem = Lang.t("looks.no_file_picker");
+					host.rebuild();
+				}))).bounds(x + fw - browseW, y, browseW, ROW_H);
 		y += ROW_H + 3;
 		String[] models = {Lang.t("looks.arms_by_the_file"), Lang.t("looks.classic_arms"), Lang.t("looks.slim_arms")};
 		int mw = (fw - 2 * 2) / 3;
@@ -437,6 +538,7 @@ final class CosmeticsTab implements MenuTab {
 			final int pick = i;
 			host.add(new Button(models[i], () -> {
 				addModel = pick;
+				refreshSkinPreview();
 				host.rebuild();
 			}).selected(addModel == i)).bounds(x + i * (mw + 2), y, mw, ROW_H);
 		}
@@ -445,10 +547,11 @@ final class CosmeticsTab implements MenuTab {
 		host.add(new Button(Lang.t("looks.add_and_wear"), () -> addSkin(host)).primary()).bounds(x, y, bw, ROW_H);
 		host.add(new Button(Lang.t("common.cancel"), () -> {
 			adding = false;
+			clearSkinPreview();
 			host.rebuild();
 		})).bounds(x + bw + GAP, y, bw, ROW_H);
 		y += ROW_H + 4;
-		final Label problem = new Label(addProblem == null ? Lang.t("looks.a_png_skin_file_64_64_or_64_32") : addProblem,
+		final Label problem = new Label(addProblem != null ? addProblem : skinTargetHint(),
 				addProblem == null ? Label.Kind.MUTED : Label.Kind.ACCENT);
 		host.add(problem).bounds(x, y, w - 6, 10);
 		y += 14;
@@ -470,6 +573,7 @@ final class CosmeticsTab implements MenuTab {
 						nameBox.text(SkinFiles.nameOf(file));
 					}
 					addProblem = null;
+					refreshSkinPreview();
 					host.rebuild();
 				}).selected(picked), x, fy, Math.min(w - 6, 260), 14);
 				fy += 16;
@@ -479,18 +583,57 @@ final class CosmeticsTab implements MenuTab {
 		scroll.settle();
 	}
 
-	private void addSkin(final Host host) {
-		final String name = nameBox.text().trim();
-		String nameProblem = SkinNames.problem(name);
-		if (nameProblem != null) {
-			addProblem = Lang.t(nameProblem);
-			host.rebuild();
+	private String skinTargetHint() {
+		Looks looks = ArcticClient.looks();
+		LauncherSkins library = ArcticClient.launcherSkins();
+		if (looks.isOfflineAccount()) {
+			return Lang.t(library.available() || looks.signedIn() ? "looks.hint_offline_arctic" : "looks.hint_offline_local");
+		}
+		if (previewSkinHash != null && !previewSkinStandard) {
+			return Lang.t("looks.hint_microsoft_hd");
+		}
+		return Lang.t(library.available() || ArcticClient.platform().minecraftAccessToken() != null
+				? "looks.hint_microsoft_sync" : "looks.a_png_skin_file_64_64_or_64_32");
+	}
+
+	private void clearSkinPreview() {
+		previewSkinPath = null;
+		previewSkinHash = null;
+		previewSkinStandard = false;
+	}
+
+	private void refreshSkinPreview() {
+		String path = cleanPath(pathBox.text());
+		if (path.isEmpty()) {
+			clearSkinPreview();
 			return;
 		}
-		String path = pathBox.text().trim();
+		try {
+			byte[] png = SkinFiles.read(new File(path));
+			String hash = DollStudio.hashOf(png);
+			ArcticClient.looks().studio().remember(hash, png);
+			previewSkinPath = path;
+			previewSkinHash = hash;
+			previewSkinSlim = addModel == 0 ? SkinFiles.guessSlim(png) : addModel == 2;
+			previewSkinStandard = Looks.isStandardSkinSize(png);
+		} catch (java.io.IOException | RuntimeException e) {
+			clearSkinPreview();
+		}
+	}
+
+	private static String cleanPath(String raw) {
+		String path = raw == null ? "" : raw.trim();
 		if (path.length() > 1 && path.startsWith("\"") && path.endsWith("\"")) {
 			path = path.substring(1, path.length() - 1);
 		}
+		return path;
+	}
+
+	private void addSkin(final Host host) {
+		final Looks looks = ArcticClient.looks();
+		final LauncherSkins library = ArcticClient.launcherSkins();
+		final String rawName = nameBox.text().trim();
+		String path = cleanPath(pathBox.text());
 		final byte[] png;
 		try {
 			png = SkinFiles.read(path.isEmpty() ? null : new File(path));
@@ -500,34 +643,25 @@ final class CosmeticsTab implements MenuTab {
 			host.rebuild();
 			return;
 		}
-		final boolean slim = addModel == 0 ? SkinFiles.guessSlim(png) : addModel == 2;
-		final Looks looks = ArcticClient.looks();
-		final LookEdit edit = LookEdit.skinPng(png, slim);
-		if (!looks.signedIn()) {
-			looks.apply(edit);
-			return;
+		final String name;
+		if (library.available() || looks.signedIn()) {
+			String nameProblem = SkinNames.problem(rawName);
+			if (nameProblem != null) {
+				addProblem = Lang.t(nameProblem);
+				host.rebuild();
+				return;
+			}
+			name = rawName;
+		} else {
+			name = rawName.isEmpty() ? SkinFiles.nameOf(new File(path)) : rawName;
 		}
+		final boolean slim = addModel == 0 ? SkinFiles.guessSlim(png) : addModel == 2;
 		adding = false;
+		clearSkinPreview();
 		nameBox.text("");
 		pathBox.text("");
 		host.rebuild();
-		// Into the launcher's library when it can take it (it wears it too); otherwise straight to Arctic.
-		ArcticClient.launcherSkins().add(name, png, slim, new LauncherSkins.Added() {
-			@Override
-			public void done(boolean inLibrary) {
-				if (inLibrary) {
-					looks.studio().remember(DollStudio.hashOf(png), png);
-					looks.showMeanwhile(LookEdit.skin(DollStudio.hashOf(png), slim));
-				} else {
-					looks.apply(edit);
-				}
-			}
-
-			@Override
-			public void refused(String why) {
-				looks.failed(Lang.t("looks.couldnt_save") + why);
-			}
-		});
+		looks.applySkinForActiveAccount(name, png, slim, library);
 	}
 
 	// ---- Capes ---------------------------------------------------------------------------------
@@ -700,6 +834,11 @@ final class CosmeticsTab implements MenuTab {
 		Looks looks = ArcticClient.looks();
 		looks.menuOpen();
 		madeThisFrame = 0;
+		if (adding && Wardrobe.SKINS.equals(section) && previewSkinHash != null && trying == null) {
+			trying = preview.wearing().withSkin(previewSkinHash, previewSkinSlim);
+			String typed = nameBox.text().trim();
+			tryingName = typed.isEmpty() ? SkinFiles.nameOf(new File(previewSkinPath)) : typed;
+		}
 		// The cards say what is pointed at while they draw; the player (drawn after them) shows it.
 		preview.trying = trying;
 		preview.tryingName = tryingName;
@@ -765,6 +904,7 @@ final class CosmeticsTab implements MenuTab {
 		state.append('|').append(looks.presets().size()).append('|').append(looks.cosmetics().items().size()).append('|').append(looks.cosmetics().loaded());
 		state.append('|').append(library.skins().size()).append('|').append(library.capes().size()).append('|').append(library.loaded()).append('|').append(library.problem());
 		state.append('|').append(looks.presets().isEmpty() && looks.busy()).append('|').append(looks.studio().ownSkinSlim());
+		state.append('|').append(looks.isOfflineAccount());
 		if (GalleryView.SECTION.equals(section)) {
 			state.append('|').append(gallery.state());
 		}
@@ -823,10 +963,7 @@ final class CosmeticsTab implements MenuTab {
 					tryingName = isWorn && kind == ITEM ? null : name;
 				}
 			}
-			Skin.button(g, s, x, y, w, h, true, isWorn ? 1f : hover);
-			if (isWorn) {
-				Draw.outline(g, x, y, x + w, y + h, 2, s.accent);
-			}
+			Skin.card(g, s, x, y, w, h, hover, isWorn);
 			int box = Math.min(w - 8, h - 26);
 			int bx = x + (w - box) / 2;
 			int by = y + 4;
@@ -973,10 +1110,16 @@ final class CosmeticsTab implements MenuTab {
 			} else {
 				Draw.centered(g, Draw.fitCentered(g, Lang.t("looks.loading"), w - 8, x + w / 2, y + h / 2 - 4), x + w / 2, y + h / 2 - 4, s.muted, false);
 			}
-			if (tryingName != null) {
-				String text = Draw.fitCentered(g, Lang.t("looks.trying_on") + ": " + tryingName, w - 8, x + w / 2, y + 5);
-				Draw.centered(g, text, x + w / 2, y + 5, s.accent, false);
-			}
+			String header = tryingName != null
+					? Lang.t("looks.trying_on") + ": " + tryingName
+					: Lang.t("looks.preview_title");
+			int pillW = Math.min(w - 10, g.textWidth(header) + 12);
+			int px0 = x + (w - pillW) / 2;
+			Skin.outlined(g, px0, y + 4, px0 + pillW, y + 17, 3,
+					tryingName != null ? Draw.alpha(s.accent, 0.22f) : Draw.alpha(s.panel, 0.72f),
+					tryingName != null ? s.accent : Draw.alpha(s.border, 0.65f));
+			String headerText = Draw.fitCentered(g, header, pillW - 6, x + w / 2, y + 7);
+			Draw.centered(g, headerText, x + w / 2, y + 7, tryingName != null ? s.accent : s.muted, false);
 			if (h > 120 && w >= 110 && zoom <= 1.1f) {
 				// (Out of the way once you've zoomed in.) As many parts of the hint to a line as fit, the last line just above the buttons.
 				List<String> lines = new ArrayList<String>();
