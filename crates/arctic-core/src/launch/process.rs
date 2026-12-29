@@ -1247,7 +1247,9 @@ fn branded_java(java: &Path) -> PathBuf {
         .file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|n| matches!(n, "javaw.exe" | "java"));
-    if !is_java || !(cfg!(windows) || cfg!(target_os = "macos")) {
+    // On Windows we keep the executable named `javaw.exe` (via `named_runtime` + `arctic-javaw`)
+    // so Discord's Minecraft game detection and playtime tracking continue working.
+    if !is_java || !cfg!(target_os = "macos") {
         return java.to_path_buf();
     }
     let copy = java.with_file_name(CLIENT_PROCESS);
@@ -2354,7 +2356,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(target_os = "macos")]
     fn the_game_runs_as_arctic_client() {
         let dir = tempfile::tempdir().unwrap();
         let java = dir

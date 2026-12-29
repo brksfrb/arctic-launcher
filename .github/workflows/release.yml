@@ -65,7 +65,7 @@ jobs:
           ARCTIC_MSA_CLIENT_ID: ${{ secrets.ARCTIC_MSA_CLIENT_ID }}
         run: |
           unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
-          cargo $TOOLCHAIN xwin build --release --locked --target x86_64-pc-windows-msvc -p arctic-app -p arctic-cli 2>&1 | tee xwin.log
+          cargo $TOOLCHAIN xwin build --release --locked --target x86_64-pc-windows-msvc -p arctic-app -p arctic-cli -p arctic-javaw 2>&1 | tee xwin.log
           if grep -q "could not embed exe icon" xwin.log; then echo "the Windows exe has no icon"; exit 1; fi
 
       - name: Stage Windows assets
@@ -73,6 +73,7 @@ jobs:
           mkdir -p dist/windows
           cp "$BUILD_TARGET_DIR/x86_64-pc-windows-msvc/release/arctic-launcher.exe" dist/windows/arctic-launcher-windows-x64.exe
           cp "$BUILD_TARGET_DIR/x86_64-pc-windows-msvc/release/arctic.exe" dist/windows/arctic-windows-x64.exe
+          cp "$BUILD_TARGET_DIR/x86_64-pc-windows-msvc/release/arctic-javaw.exe" dist/windows/arctic-javaw.exe
           cp THIRD_PARTY_NOTICES dist/windows/THIRD_PARTY_NOTICES
 
       - name: Check Windows binaries can be recovered after signing

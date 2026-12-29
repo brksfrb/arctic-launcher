@@ -416,6 +416,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "arctic-javaw"
+version = "0.7.14-beta.2"
+dependencies = [
+ "winresource",
+]
+
+[[package]]
 name = "arctic-mesh"
 version = "0.7.14-beta.2"
 dependencies = [

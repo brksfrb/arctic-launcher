@@ -81,6 +81,21 @@ fn main() {
     .unwrap();
     let out = Path::new(&std::env::var("OUT_DIR").unwrap()).join("arctic_jars.rs");
     std::fs::write(out, code).unwrap();
+
+    println!("cargo:rerun-if-env-changed=ARCTIC_EMBED_JAVAW");
+    let javaw_rs = match std::env::var("ARCTIC_EMBED_JAVAW") {
+        Ok(val) if !val.trim().is_empty() => {
+            let path = std::path::PathBuf::from(val.trim()).canonicalize().expect("ARCTIC_EMBED_JAVAW path");
+            println!("cargo:rerun-if-changed={}", path.display());
+            format!(
+                "pub(crate) const EMBEDDED_JAVAW: Option<&[u8]> = Some(include_bytes!({:?}));\n",
+                path.display().to_string()
+            )
+        }
+        _ => "pub(crate) const EMBEDDED_JAVAW: Option<&[u8]> = None;\n".to_owned(),
+    };
+    let javaw_out = Path::new(&std::env::var("OUT_DIR").unwrap()).join("javaw.rs");
+    std::fs::write(javaw_out, javaw_rs).unwrap();
 }
 
 /// FNV-1a: a stable 64-bit hash (std's hashers aren't guaranteed stable).

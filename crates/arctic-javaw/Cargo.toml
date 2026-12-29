@@ -1,0 +1,16 @@
+[package]
+name = "arctic-javaw"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+description = "Minimal Windows javaw.exe shim for Arctic Client (sets Task Manager name/icon while preserving Discord Minecraft detection)"
+
+[[bin]]
+name = "arctic-javaw"
+path = "src/main.rs"
+
+[build-dependencies]
+winresource = "0.1"

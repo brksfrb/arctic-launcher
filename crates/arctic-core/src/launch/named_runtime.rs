@@ -14,8 +14,14 @@ use crate::java::{
 };
 use crate::storage::stamp::{FileStamp, StampCache};
 
+include!(concat!(env!("OUT_DIR"), "/javaw.rs"));
+
 pub(super) const FOLDER: &str = "Arctic Client";
-const EXE: &str = "Arctic Client.exe";
+/// Kept as `javaw.exe` so Discord's Minecraft game detection & playtime tracking
+/// recognize the process, while the custom `arctic-javaw.exe` PE metadata sets
+/// Task Manager's Processes tab name to "Arctic Client" with the Arctic icon.
+const EXE: &str = "javaw.exe";
+const LEGACY_EXE: &str = "Arctic Client.exe";
 const STAGING: &str = ".staging-";
 /// Next to the named copy: pairs of files (not hard links of each other, like the branded
 /// executable and the runtime's own) whose contents were compared and found the same.
@@ -79,7 +85,65 @@ pub(super) fn prepare(runtime: &Path, java: &Path) -> io::Result<(PathBuf, Optio
     let omit_system_dlls = crate::system::windows::can_use_system_ucrt();
     #[cfg(not(windows))]
     let omit_system_dlls = true;
-    prepare_detailed(runtime, java, omit_system_dlls)
+    let custom_javaw = resolve_custom_javaw(runtime);
+    prepare_detailed(runtime, java, omit_system_dlls, custom_javaw.as_deref())
+}
+
+/// Locate the signed `arctic-javaw.exe` shim (sibling next to launcher -> cached -> embedded ->
+/// one-shot release download). Returns `None` on non-Windows or if unavailable (falls back cleanly
+/// to stock `javaw.exe`, which still preserves Discord Minecraft detection).
+fn resolve_custom_javaw(runtime: &Path) -> Option<Vec<u8>> {
+    if !cfg!(windows) {
+        return None;
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let sibling = dir.join("arctic-javaw.exe");
+        if let Ok(bytes) = fs::read(&sibling)
+            && bytes.starts_with(b"MZ")
+        {
+            return Some(bytes);
+        }
+    }
+    let version = env!("CARGO_PKG_VERSION");
+    let cache = runtime
+        .parent()
+        .map(|r| r.join(".named").join(format!("arctic-javaw-{version}.exe")));
+    if let Some(path) = &cache
+        && let Ok(bytes) = fs::read(path)
+        && bytes.starts_with(b"MZ")
+    {
+        return Some(bytes);
+    }
+    if let Some(embedded) = EMBEDDED_JAVAW
+        && embedded.starts_with(b"MZ")
+    {
+        return Some(embedded.to_vec());
+    }
+    // One-shot best-effort download from the matching GitHub Release (signed with Azure Artifact Signing).
+    let url = format!(
+        "https://github.com/{}/releases/download/v{version}/arctic-javaw.exe",
+        crate::update::GITHUB_REPO
+    );
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(5)))
+        .build()
+        .new_agent();
+    if let Ok(mut resp) = agent.get(&url).call()
+        && resp.status() == 200
+        && let Ok(bytes) = resp.body_mut().read_to_vec()
+        && bytes.starts_with(b"MZ")
+    {
+        if let Some(path) = &cache {
+            if let Some(parent) = path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = fs::write(path, &bytes);
+        }
+        return Some(bytes);
+    }
+    None
 }
 
 #[cfg(test)]
@@ -88,13 +152,14 @@ fn prepare_mirror(
     java: &Path,
     omit_system_dlls: bool,
 ) -> io::Result<(PathBuf, bool)> {
-    prepare_detailed(runtime, java, omit_system_dlls).map(|(exe, why)| (exe, why.is_some()))
+    prepare_detailed(runtime, java, omit_system_dlls, None).map(|(exe, why)| (exe, why.is_some()))
 }
 
 fn prepare_detailed(
     runtime: &Path,
     java: &Path,
     omit_system_dlls: bool,
+    custom_javaw: Option<&[u8]>,
 ) -> io::Result<(PathBuf, Option<String>)> {
     if java.parent() != Some(runtime.join("bin").as_path()) {
         return Err(io::Error::other(
@@ -122,7 +187,7 @@ fn prepare_detailed(
     let branded = Path::new("bin").join(EXE);
     remove_control_stamps(&named);
     let compared = Compared::load(&parent);
-    let checked = check_mirror(runtime, &named, java, &branded, omit_system_dlls, &compared);
+    let checked = check_mirror(runtime, &named, java, &branded, omit_system_dlls, &compared, custom_javaw);
     let why = match checked {
         Ok(()) => {
             compared.save();
@@ -138,8 +203,12 @@ fn prepare_detailed(
         .tempdir_in(&parent)?;
     let replacement = staging.path().join(FOLDER);
     copy_tree(runtime, &replacement, true, omit_system_dlls)?;
-    let source = replacement.join(java.strip_prefix(runtime).unwrap());
-    copy_with_mtime(&source, &replacement.join(&branded))?;
+    let target_exe = replacement.join(&branded);
+    if let Some(bytes) = custom_javaw {
+        fs::write(&target_exe, bytes)?;
+    } else {
+        copy_with_mtime(java, &target_exe)?;
+    }
     check_mirror(
         runtime,
         &replacement,
@@ -147,6 +216,7 @@ fn prepare_detailed(
         &branded,
         omit_system_dlls,
         &compared,
+        custom_javaw,
     )?;
 
     let previous = staging.path().join("previous");
@@ -219,6 +289,7 @@ fn check_mirror(
     branded: &Path,
     omit_system_dlls: bool,
     compared: &Compared,
+    custom_javaw: Option<&[u8]>,
 ) -> io::Result<()> {
     // The build first: the same JAVA_VERSION can be another build, and its name says which.
     let (source_build, copy_build) = (
@@ -234,6 +305,17 @@ fn check_mirror(
     // Validate the bin directory before accessing the branded executable.
     check_tree(src, dst, true, omit_system_dlls, compared)?;
     let exe = dst.join(branded);
+    if let Some(expected) = custom_javaw {
+        if let Ok(actual) = fs::read(&exe)
+            && actual == expected
+        {
+            return Ok(());
+        }
+        return Err(mismatch(
+            &exe,
+            "custom Arctic javaw executable missing or outdated",
+        ));
+    }
     if let Some(source) = file_metadata(java)?
         && same_file(java, &source, &exe, compared)?
     {
@@ -461,7 +543,9 @@ fn excluded(dir: &Path, name: &OsStr, root: bool, omit_system_dlls: bool) -> boo
     // Older Windows can need the bundled UCRT and API-set forwarders beside the executable.
     (root && is_runtime_control_file(name))
         || (in_bin(dir)
-            && (name.eq_ignore_ascii_case(EXE) || (omit_system_dlls && is_system_dll(name))))
+            && (name.eq_ignore_ascii_case(EXE)
+                || name.eq_ignore_ascii_case(LEGACY_EXE)
+                || (omit_system_dlls && is_system_dll(name))))
 }
 
 fn in_bin(dir: &Path) -> bool {
@@ -774,7 +858,7 @@ mod tests {
         let bin = runtime.join("bin");
         fs::write(bin.join("UCRTBASE.dll"), b"source").unwrap();
         fs::write(bin.join("api-ms-win-core-file-l1-1-0.dll"), b"source").unwrap();
-        fs::write(bin.join(EXE), b"old branded").unwrap();
+        fs::write(bin.join(LEGACY_EXE), b"old branded").unwrap();
         let (exe, _) = prepare_mirror(&runtime, &java, true).unwrap();
         fs::write(&exe, b"copy").unwrap();
         assert!(prepare_mirror(&runtime, &java, true).unwrap().1);
@@ -783,7 +867,7 @@ mod tests {
         fs::write(named.join("bin/API-MS-WIN-core-x.DLL"), b"old").unwrap();
         assert!(prepare_mirror(&runtime, &java, true).unwrap().1);
         assert_eq!(fs::read(bin.join("UCRTBASE.dll")).unwrap(), b"source");
-        assert_eq!(fs::read(bin.join(EXE)).unwrap(), b"old branded");
+        assert_eq!(fs::read(bin.join(LEGACY_EXE)).unwrap(), b"old branded");
         assert!(!named.join("bin/UCRTBASE.dll").exists());
         assert!(!named.join("bin/API-MS-WIN-core-x.DLL").exists());
         assert!(!named.join("bin/api-ms-win-core-file-l1-1-0.dll").exists());
