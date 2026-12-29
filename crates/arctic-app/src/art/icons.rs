@@ -19,6 +19,8 @@ pub enum Icon {
     Friends,
     /// A speech bubble (Chat).
     Chat,
+    /// Discord mark.
+    Discord,
     Layers,
     /// A compass (Discover).
     Compass,
@@ -156,6 +158,28 @@ pub fn draw(painter: &Painter, icon: Icon, rect: Rect, color: Color32) {
                 ],
                 true,
             );
+        }
+        Icon::Discord => {
+            // Minimalist rounded Discord silhouette + two eyes, centered at y = 0.
+            poly(
+                &[
+                    vec2(-0.52, -0.56),
+                    vec2(-0.22, -0.46),
+                    vec2(0.22, -0.46),
+                    vec2(0.52, -0.56),
+                    vec2(0.76, -0.14),
+                    vec2(0.78, 0.38),
+                    vec2(0.42, 0.56),
+                    vec2(0.24, 0.38),
+                    vec2(-0.24, 0.38),
+                    vec2(-0.42, 0.56),
+                    vec2(-0.78, 0.38),
+                    vec2(-0.76, -0.14),
+                ],
+                true,
+            );
+            painter.circle_filled(c + vec2(-0.26, 0.0) * s, 0.12 * s, color);
+            painter.circle_filled(c + vec2(0.26, 0.0) * s, 0.12 * s, color);
         }
         Icon::Layers => {
             for dy in [-0.45, 0.0, 0.45] {

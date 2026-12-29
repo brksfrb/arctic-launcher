@@ -1,6 +1,6 @@
 //! Tab contents and window chrome. Each module adds methods to `ArcticApp`.
 
-mod about;
+pub(crate) mod about;
 mod accounts;
 mod arctic;
 pub(crate) mod arctic_access;

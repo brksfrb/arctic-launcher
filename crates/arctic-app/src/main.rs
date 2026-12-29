@@ -177,6 +177,7 @@ fn main() {
     }
     let viewport = egui::ViewportBuilder::default()
         .with_visible(!startup.hidden)
+        .with_decorations(!cfg!(windows))
         .with_title(arctic_core::APP_NAME)
         .with_app_id("com.arcticlauncher.ArcticLauncher")
         .with_icon(Arc::new(icon))

@@ -82,6 +82,8 @@ impl ArcticApp {
             backdrop.add(crate::glass::backdrop_callback(ctx.content_rect()));
         }
 
+        crate::titlebar::show(ui, p);
+
         let nav = egui::Panel::left("nav")
             .resizable(false)
             .show_separator_line(false)

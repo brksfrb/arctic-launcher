@@ -178,6 +178,11 @@ impl ArcticApp {
                     if widgets::button(ui, p, None, t!("play.cancel"), false).clicked() {
                         self.log_send = LogSend::Idle;
                     }
+                    if widgets::button(ui, p, Some(Icon::Discord), t!("nav.join_the_discord"), false)
+                        .clicked()
+                    {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(crate::ui::about::DISCORD));
+                    }
                     if widgets::button(ui, p, Some(Icon::Share), t!("play.send"), true).clicked() {
                         let (source, game, text, never_started) = self.log_to_send();
                         if text.trim().is_empty() {
@@ -403,6 +408,16 @@ impl ArcticApp {
                 && self.log_send == LogSend::Idle
             {
                 self.log_send = LogSend::Asking;
+            }
+            if widgets::icon_button(
+                ui,
+                p,
+                Icon::Discord,
+                t!("nav.need_help_or_want_to_hear_about_updates"),
+            )
+            .clicked()
+            {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(crate::ui::about::DISCORD));
             }
         });
         copy

@@ -1,17 +1,28 @@
-//! Tint the native Windows title bar to match the theme (Windows 11 DWM
-//! caption colors; Windows 10 falls back to just the dark-mode flag).
-//! Keeping the native bar preserves snapping, resizing and shadows.
+//! Custom polished top bar (Windows) with native drag, double-click maximize,
+//! border resize handles, subtle Discord pill, and Windows 11 rounded corners.
 
+use eframe::egui::{
+    self, Color32, CornerRadius, CursorIcon, FontId, Pos2, Rect, ResizeDirection, Sense,
+    Stroke, ViewportCommand, pos2, vec2,
+};
 use raw_window_handle::HasWindowHandle;
 
+use crate::art::icons::{self, Icon};
+use crate::art::lerp_color;
+use crate::t;
 use crate::theme::Palette;
+use crate::ui::about::DISCORD;
+
+pub const HEIGHT: f32 = 36.0;
+const CONTROL_W: f32 = 42.0;
+const RESIZE_MARGIN: f32 = 5.0;
 
 #[cfg(windows)]
 pub fn apply(window: &impl HasWindowHandle, p: &Palette) {
     use raw_window_handle::RawWindowHandle;
     use windows_sys::Win32::Graphics::Dwm::{
         DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
-        DwmSetWindowAttribute,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
     };
 
     let Ok(handle) = window.window_handle() else {
@@ -21,10 +32,9 @@ pub fn apply(window: &impl HasWindowHandle, p: &Palette) {
         return;
     };
     let hwnd = win32.hwnd.get() as windows_sys::Win32::Foundation::HWND;
-    let colorref = |c: eframe::egui::Color32| {
-        u32::from(c.r()) | u32::from(c.g()) << 8 | u32::from(c.b()) << 16
-    };
+    let colorref = |c: Color32| u32::from(c.r()) | u32::from(c.g()) << 8 | u32::from(c.b()) << 16;
     let dark = i32::from(p.dark);
+    let corner = DWMWCP_ROUND as i32;
     let set = |attribute: i32, value: *const core::ffi::c_void, size: usize| {
         // SAFETY: `hwnd` is the live top-level window owned by eframe, and
         // `value` points at a correctly sized, initialized attribute value.
@@ -38,9 +48,14 @@ pub fn apply(window: &impl HasWindowHandle, p: &Palette) {
         (&dark as *const i32).cast(),
         size_of::<i32>(),
     );
+    set(
+        DWMWA_WINDOW_CORNER_PREFERENCE,
+        (&corner as *const i32).cast(),
+        size_of::<i32>(),
+    );
     for (attribute, color) in [
         (DWMWA_CAPTION_COLOR, p.titlebar),
-        (DWMWA_BORDER_COLOR, p.titlebar),
+        (DWMWA_BORDER_COLOR, p.card_stroke),
         (DWMWA_TEXT_COLOR, p.text),
     ] {
         let value = colorref(color);
@@ -50,3 +65,296 @@ pub fn apply(window: &impl HasWindowHandle, p: &Palette) {
 
 #[cfg(not(windows))]
 pub fn apply(_window: &impl HasWindowHandle, _p: &Palette) {}
+
+/// Render the custom top titlebar on Windows (and a slim bar with the Discord pill elsewhere).
+pub fn show(ui: &mut egui::Ui, p: &Palette) {
+    let ctx = ui.ctx().clone();
+    let custom_chrome = cfg!(windows);
+    let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+
+    let frame = egui::Frame::new()
+        .fill(p.nav_fill)
+        .inner_margin(egui::Margin::ZERO);
+
+    egui::Panel::top("arctic_titlebar")
+        .exact_size(HEIGHT)
+        .show_separator_line(false)
+        .frame(frame)
+        .show(ui, |ui| {
+            let rect = ui.max_rect();
+            let painter = ui.painter();
+
+            // Subtle bottom hairline.
+            painter.hline(
+                rect.x_range(),
+                rect.bottom() - 0.5,
+                Stroke::new(1.0, p.card_stroke),
+            );
+
+            // Reserve interactive right-side controls first so drag never steals clicks.
+            let controls_w = if custom_chrome { CONTROL_W * 3.0 } else { 0.0 };
+            let discord_w = 88.0;
+            let discord_right = if custom_chrome {
+                rect.right() - controls_w - 10.0
+            } else {
+                rect.right() - 12.0
+            };
+            let discord_rect = Rect::from_center_size(
+                pos2(discord_right - discord_w * 0.5, rect.center().y),
+                vec2(discord_w, 24.0),
+            );
+
+            // Drag & double-click maximize area (Windows custom chrome only).
+            if custom_chrome {
+                let drag_rect = Rect::from_min_max(
+                    rect.min,
+                    pos2((discord_rect.left() - 8.0).max(rect.left()), rect.bottom()),
+                );
+                let drag = ui.interact(
+                    drag_rect,
+                    egui::Id::new("titlebar_drag"),
+                    Sense::click_and_drag(),
+                );
+                if drag.double_clicked() {
+                    ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
+                } else if drag.drag_started_by(egui::PointerButton::Primary) {
+                    ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                }
+            }
+
+            // Left: real Arctic Launcher app icon (same raster as the .exe) + app name + version badge.
+            let icon_tex = titlebar_icon(&ctx);
+            let logo_rect = Rect::from_center_size(
+                pos2(rect.left() + 19.0, rect.center().y),
+                vec2(18.0, 18.0),
+            );
+            painter.image(
+                icon_tex.id(),
+                logo_rect,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+            let title_galley = painter.layout_no_wrap(
+                arctic_core::APP_NAME.to_owned(),
+                FontId::proportional(12.5),
+                p.text.gamma_multiply(0.88),
+            );
+            let title_pos = pos2(
+                rect.left() + 34.0,
+                rect.center().y - title_galley.size().y * 0.5,
+            );
+            let title_end = title_pos.x + title_galley.size().x;
+            painter.galley(title_pos, title_galley, p.text);
+
+            let ver_text = format!("v{}", arctic_core::APP_VERSION);
+            let ver_galley = painter.layout_no_wrap(
+                ver_text,
+                FontId::proportional(10.5),
+                p.muted.gamma_multiply(0.85),
+            );
+            painter.galley(
+                pos2(
+                    title_end + 7.0,
+                    rect.center().y - ver_galley.size().y * 0.5 + 0.5,
+                ),
+                ver_galley,
+                p.muted,
+            );
+
+            // Right: subtle Discord pill button.
+            let d_resp = ui
+                .interact(discord_rect, egui::Id::new("titlebar_discord"), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text(t!("nav.join_the_discord"));
+            let d_hover = ctx.animate_bool(d_resp.id.with("h"), d_resp.hovered());
+            let blurple = Color32::from_rgb(0x58, 0x65, 0xF2);
+            let pill_fill = lerp_color(
+                p.surface.gamma_multiply(0.55),
+                blurple.gamma_multiply(0.24),
+                d_hover,
+            );
+            let pill_stroke = lerp_color(
+                p.card_stroke.gamma_multiply(0.8),
+                blurple.gamma_multiply(0.7),
+                d_hover,
+            );
+            let icon_col = lerp_color(p.muted, blurple, d_hover);
+            let text_col = lerp_color(p.muted, p.text, d_hover);
+            painter.rect(
+                discord_rect,
+                CornerRadius::same(12),
+                pill_fill,
+                Stroke::new(1.0, pill_stroke),
+                egui::StrokeKind::Inside,
+            );
+            let label_galley = painter.layout_no_wrap(
+                "Discord".to_owned(),
+                FontId::proportional(11.5),
+                text_col,
+            );
+            let icon_size = 14.0;
+            let gap = 5.0;
+            let content_w = icon_size + gap + label_galley.size().x;
+            let start_x = discord_rect.center().x - content_w * 0.5;
+            let icon_rect = Rect::from_center_size(
+                pos2(start_x + icon_size * 0.5, discord_rect.center().y),
+                vec2(icon_size, icon_size),
+            );
+            icons::draw(painter, Icon::Discord, icon_rect, icon_col);
+            painter.galley(
+                pos2(
+                    start_x + icon_size + gap,
+                    discord_rect.center().y - label_galley.size().y * 0.5,
+                ),
+                label_galley,
+                text_col,
+            );
+            if d_resp.clicked() {
+                ctx.open_url(egui::OpenUrl::new_tab(DISCORD));
+            }
+
+            // Windows native-feel window controls: Minimize, Maximize/Restore, Close.
+            if custom_chrome {
+                let sep_x = rect.right() - controls_w - 2.0;
+                painter.vline(
+                    sep_x,
+                    (rect.top() + 9.0)..=(rect.bottom() - 9.0),
+                    Stroke::new(1.0, p.card_stroke),
+                );
+
+                let min_rect = Rect::from_min_size(
+                    pos2(rect.right() - CONTROL_W * 3.0, rect.top()),
+                    vec2(CONTROL_W, HEIGHT),
+                );
+                let max_rect = Rect::from_min_size(
+                    pos2(rect.right() - CONTROL_W * 2.0, rect.top()),
+                    vec2(CONTROL_W, HEIGHT),
+                );
+                let close_rect = Rect::from_min_size(
+                    pos2(rect.right() - CONTROL_W, rect.top()),
+                    vec2(CONTROL_W, HEIGHT),
+                );
+
+                if window_button(ui, min_rect, "tb_min", p, false, |painter, c, col| {
+                    painter.line_segment(
+                        [c + vec2(-5.0, 0.5), c + vec2(5.0, 0.5)],
+                        Stroke::new(1.2, col),
+                    );
+                }) {
+                    ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+                }
+
+                if window_button(ui, max_rect, "tb_max", p, false, |painter, c, col| {
+                    if maximized {
+                        let back = Rect::from_center_size(c + vec2(1.5, -1.5), vec2(8.0, 8.0));
+                        let front = Rect::from_center_size(c + vec2(-1.5, 1.5), vec2(8.0, 8.0));
+                        painter.rect_stroke(
+                            back,
+                            CornerRadius::same(1),
+                            Stroke::new(1.1, col),
+                            egui::StrokeKind::Inside,
+                        );
+                        painter.rect_filled(front, CornerRadius::same(1), p.nav_fill);
+                        painter.rect_stroke(
+                            front,
+                            CornerRadius::same(1),
+                            Stroke::new(1.1, col),
+                            egui::StrokeKind::Inside,
+                        );
+                    } else {
+                        painter.rect_stroke(
+                            Rect::from_center_size(c, vec2(9.0, 9.0)),
+                            CornerRadius::same(1),
+                            Stroke::new(1.1, col),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                }) {
+                    ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
+                }
+
+                if window_button(ui, close_rect, "tb_close", p, true, |painter, c, col| {
+                    let s = Stroke::new(1.3, col);
+                    painter.line_segment([c + vec2(-4.5, -4.5), c + vec2(4.5, 4.5)], s);
+                    painter.line_segment([c + vec2(4.5, -4.5), c + vec2(-4.5, 4.5)], s);
+                }) {
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+            }
+        });
+
+    if custom_chrome && !maximized {
+        handle_border_resize(&ctx);
+    }
+}
+
+fn window_button(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    id: &str,
+    p: &Palette,
+    danger: bool,
+    draw_glyph: impl FnOnce(&egui::Painter, Pos2, Color32),
+) -> bool {
+    let resp = ui.interact(rect, egui::Id::new(id), Sense::click());
+    let hover = ui.ctx().animate_bool(resp.id.with("h"), resp.hovered());
+    if hover > 0.01 {
+        let fill = if danger {
+            Color32::from_rgb(0xE8, 0x11, 0x23).gamma_multiply(hover)
+        } else {
+            p.surface_hover.gamma_multiply(0.85 * hover)
+        };
+        ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
+    }
+    let col = if danger && hover > 0.3 {
+        Color32::WHITE
+    } else {
+        lerp_color(p.muted, p.text, hover)
+    };
+    draw_glyph(ui.painter(), rect.center(), col);
+    resp.clicked()
+}
+
+fn titlebar_icon(ctx: &egui::Context) -> egui::TextureHandle {
+    let id = egui::Id::new("titlebar_app_icon_tex");
+    if let Some(tex) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return tex;
+    }
+    const SIZE: u32 = 48;
+    let rgba = crate::icon_raster::app_icon_rgba(SIZE);
+    let img = egui::ColorImage::from_rgba_unmultiplied([SIZE as usize, SIZE as usize], &rgba);
+    let tex = ctx.load_texture("titlebar_app_icon", img, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    tex
+}
+
+/// Native borderless resize handles along the 5px outer rim on Windows.
+fn handle_border_resize(ctx: &egui::Context) {
+    let screen = ctx.content_rect();
+    let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
+    let left = pos.x - screen.left() <= RESIZE_MARGIN;
+    let right = screen.right() - pos.x <= RESIZE_MARGIN;
+    let top = pos.y - screen.top() <= RESIZE_MARGIN;
+    let bottom = screen.bottom() - pos.y <= RESIZE_MARGIN;
+
+    let dir = match (left, right, top, bottom) {
+        (true, _, true, _) => Some((ResizeDirection::NorthWest, CursorIcon::ResizeNwSe)),
+        (_, true, true, _) => Some((ResizeDirection::NorthEast, CursorIcon::ResizeNeSw)),
+        (true, _, _, true) => Some((ResizeDirection::SouthWest, CursorIcon::ResizeNeSw)),
+        (_, true, _, true) => Some((ResizeDirection::SouthEast, CursorIcon::ResizeNwSe)),
+        (true, _, _, _) => Some((ResizeDirection::West, CursorIcon::ResizeHorizontal)),
+        (_, true, _, _) => Some((ResizeDirection::East, CursorIcon::ResizeHorizontal)),
+        (_, _, true, _) => Some((ResizeDirection::North, CursorIcon::ResizeVertical)),
+        (_, _, _, true) => Some((ResizeDirection::South, CursorIcon::ResizeVertical)),
+        _ => None,
+    };
+
+    if let Some((resize_dir, cursor)) = dir {
+        ctx.set_cursor_icon(cursor);
+        if ctx.input(|i| i.pointer.primary_pressed()) {
+            ctx.send_viewport_cmd(ViewportCommand::BeginResize(resize_dir));
+        }
+    }
+}
