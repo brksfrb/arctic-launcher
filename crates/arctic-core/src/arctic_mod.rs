@@ -23,7 +23,7 @@ include!(concat!(env!("OUT_DIR"), "/arctic_jars.rs"));
 
 /// The Forge build (remapped to Forge's names: mod/forge/build_forge.py) is in the pack under
 /// `forge-<game version>`; only 1.8.9 has one so far.
-pub(crate) const FORGE_BUILDS: &[(&str, &str)] = &[("1.8.9", "forge-1.8.9")];
+pub(crate) const FORGE_BUILDS: &[(&str, &str)] = &[("1.8.9", "forge-1.8.9"), ("1.16.5", "forge-1.16.5")];
 
 /// The Forge build for `game_version`, if there is one.
 fn forge_build_for(game_version: &str) -> Option<&'static str> {

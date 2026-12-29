@@ -125,7 +125,9 @@ public final class GlassRenderMixinPlugin implements IMixinConfigPlugin {
 		return Type.getReturnType(hook.desc).equals(Type.VOID_TYPE);
 	}
 
-	@Override public void onLoad(String mixinPackage) {}
+	@Override public void onLoad(String mixinPackage) {
+		try { Class.forName("com.llamalad7.mixinextras.MixinExtrasBootstrap").getMethod("init").invoke(null); } catch (Throwable ignored) {}
+	}
 	@Override public String getRefMapperConfig() { return null; }
 	@Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
 	@Override public List<String> getMixins() { return null; }

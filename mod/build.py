@@ -166,7 +166,7 @@ def base_pack_bytes(path):
 def select(targets, wanted):
     """Names to build for --versions. An unknown one is an error (a typo must not
     silently build nothing). forge-1.8.9 is a name of its own, not in targets.json."""
-    known = {t["build"] for t in targets} | {"forge-1.8.9"}
+    known = {t["build"] for t in targets} | {"forge-1.8.9", "forge-1.16.5"}
     unknown = sorted(set(wanted) - known)
     if unknown:
         sys.exit(f"unknown versions: {' '.join(unknown)}")
@@ -183,6 +183,7 @@ def pack(targets, fresh=None, base=None):
     built = [(t["build"], DIST / f"arctic-mod-{t['build']}.jar") for t in targets]
     if not SCENES:
         built.append(("forge-1.8.9", DIST / "arctic-forge-1.8.9.jar"))
+        built.append(("forge-1.16.5", DIST / "arctic-forge-1.16.5.jar"))
     older = read_pack(base) if base else {}
 
     def add(name, data):
@@ -292,6 +293,10 @@ def main() -> None:
         if not SCENES and (not wanted or "forge-1.8.9" in wanted):
             forge = subprocess.run([sys.executable, str(MOD / "forge" / "build_forge.py"), *OFFLINE], cwd=MOD)
             if forge.returncode != 0:
+                sys.exit(1)
+        if not SCENES and (not wanted or "forge-1.16.5" in wanted):
+            forge16 = subprocess.run([sys.executable, str(MOD / "forge" / "build_forge_1165.py"), *OFFLINE], cwd=MOD)
+            if forge16.returncode != 0:
                 sys.exit(1)
     pack(targets, partial, base)
 
