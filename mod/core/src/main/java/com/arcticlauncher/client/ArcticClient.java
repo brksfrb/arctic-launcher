@@ -373,6 +373,9 @@ public final class ArcticClient {
 
 	/** You typed this (commands with their "/"): true when an Auto Respond command alias took it, so it must not be sent. */
 	public static boolean typedAlias(String typed) {
+		if (com.arcticlauncher.client.feature.MusicCommands.intercept(typed, config, platform)) {
+			return true;
+		}
 		return com.arcticlauncher.client.feature.AutoReplies.intercept(typed, config.autoReply, config.autoReplies, platform);
 	}
 
