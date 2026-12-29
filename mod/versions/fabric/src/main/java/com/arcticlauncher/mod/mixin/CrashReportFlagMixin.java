@@ -12,8 +12,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(targets = "net.minecraft.CrashReport")
 abstract class CrashReportFlagMixin {
-	@Inject(method = "<init>", at = @At("HEAD"), require = 0)
-	private static void arctic$crashing(CallbackInfo ci) {
+	@Inject(method = "<init>", at = @At("RETURN"), require = 0)
+	private void arctic$crashing(CallbackInfo ci) {
 		try {
 			com.arcticlauncher.client.CrashDiagnostics.crashing();
 		} catch (Throwable ignored) {
