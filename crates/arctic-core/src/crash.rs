@@ -46,6 +46,7 @@ fn is_earlier_mixin(d: &Diagnosis) -> bool {
         .contains(crate::crash_conflicts::EARLIER_MIXIN_MARKER)
 }
 
+pub const OPENGL_UNAVAILABLE_TITLE: &str = "OpenGL isn't available";
 pub const IRIS_SHADER_LOADING_TITLE: &str =
     "The game was closed while Iris was loading a shader pack";
 pub const IRIS_SHADER_LOADING_DETAIL: &str = "Shader packs can take a while to load, especially on slower graphics cards. Give Iris time to finish or try a lighter shader pack.";
@@ -628,7 +629,7 @@ const RULES: &[Rule] = &[
         pattern: r"(?i)Pixel format not accelerated|driver does not appear to support OpenGL|GLFW error 6554[23]|Failed to create (?:the )?window",
         explain: |_, _| {
             Diagnosis::new(
-                "OpenGL isn't available",
+                OPENGL_UNAVAILABLE_TITLE,
                 "Minecraft couldn't start its graphics. Install your graphics card's driver (Windows' basic display driver doesn't support OpenGL).",
                 Vec::new(),
             )

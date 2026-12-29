@@ -604,6 +604,20 @@ impl ArcticApp {
                 .small()
                 .color(p.muted),
             );
+            ui.add_space(8.0);
+            let mut sw_gl = instance.software_opengl;
+            if ui
+                .checkbox(&mut sw_gl, "Software OpenGL (Mesa)")
+                .changed()
+            {
+                let id = instance.id.clone();
+                self.update_instance(&id, |i| i.software_opengl = sw_gl);
+            }
+            ui.label(
+                RichText::new("CPU OpenGL 4.5 fallback for older GPUs that crash with GLFW 65542/65543 (slower, lets 1.17-26.4 open).")
+                    .small()
+                    .color(p.muted),
+            );
         });
     }
 

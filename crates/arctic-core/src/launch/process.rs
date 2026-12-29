@@ -154,6 +154,7 @@ fn spawn_in(
         let mut cmd = Command::new(run);
         cmd.args(&args)
             .envs(crate::gpu_preference::env(plan.high_performance_gpu))
+            .envs(plan.mesa_dir.as_deref().into_iter().flat_map(super::mesa::env))
             .envs(temp.iter().flat_map(TempFolder::env))
             .current_dir(&run_cwd)
             .stdin(Stdio::null())
@@ -1448,6 +1449,7 @@ mod tests {
             game_dir: dir.path().into(),
             log_file: dir.path().join("game.log"),
             high_performance_gpu: false,
+            mesa_dir: None,
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
@@ -1661,6 +1663,7 @@ mod tests {
             game_dir: game_dir.clone(),
             log_file: game_dir.join("game.log"),
             high_performance_gpu: false,
+            mesa_dir: None,
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
@@ -1720,6 +1723,7 @@ mod tests {
             game_dir: game_dir.to_path_buf(),
             log_file: game_dir.join("game.log"),
             high_performance_gpu: false,
+            mesa_dir: None,
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
@@ -2160,6 +2164,7 @@ mod tests {
             game_dir: game_dir.clone(),
             log_file: game_dir.join("game.log"),
             high_performance_gpu: false,
+            mesa_dir: None,
             maximize_window: false,
             managed_runtime: Some(runtime),
             custom_max_heap: false,
@@ -2198,6 +2203,7 @@ mod tests {
                 game_dir: game_dir.clone(),
                 log_file: dir.path().join("game.log"),
                 high_performance_gpu: false,
+                mesa_dir: None,
                 maximize_window: false,
                 managed_runtime: None,
                 custom_max_heap: false,

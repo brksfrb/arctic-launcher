@@ -162,6 +162,9 @@ pub struct Instance {
     /// Vanilla instances: add Iris so shader packs work.
     #[serde(default)]
     pub shaders: bool,
+    /// Force Software OpenGL (Mesa llvmpipe) for old GPUs that lack OpenGL 3.2+.
+    #[serde(default)]
+    pub software_opengl: bool,
     /// Extra mods the player switched on (Modrinth project ids from `mods::performance::OPTIONAL`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extras: Vec<String>,
@@ -198,6 +201,7 @@ impl Instance {
             jvm_args: String::new(),
             performance: true,
             shaders: false,
+            software_opengl: false,
             extras: Vec::new(),
             own_settings: false,
             game_folder: None,
@@ -328,6 +332,7 @@ pub fn create(dirs: &DataDirs, name: &str, game_version: &str, loader: Loader) -
         // Plain Vanilla stays vanilla; the other loaders get the performance mods.
         performance: modded,
         shaders: false,
+        software_opengl: false,
         extras: Vec::new(),
         own_settings: false,
         game_folder: None,

@@ -18,6 +18,7 @@ pub mod files;
 mod game_window;
 mod instance_probe;
 pub mod jvm_log;
+pub mod mesa;
 mod language;
 pub mod logparse;
 #[cfg(any(windows, test))]
@@ -145,6 +146,8 @@ pub struct LaunchPlan {
     pub log_file: PathBuf,
     /// Run on the high-performance graphics card of laptops with two.
     pub high_performance_gpu: bool,
+    /// Optional Mesa3D software OpenGL directory (when instance.software_opengl is enabled).
+    pub mesa_dir: Option<PathBuf>,
     /// Maximize the game window once it opens.
     pub maximize_window: bool,
     custom_max_heap: bool,
@@ -268,6 +271,7 @@ pub struct Installation {
     logging: Option<(PathBuf, String)>,
     /// Music and other languages, still to fetch: started when this is dropped.
     later: Option<LaterAssets>,
+    pub mesa_dir: Option<PathBuf>,
 }
 
 /// The assets the game can start without (music, music discs, other languages), fetched on a
@@ -468,6 +472,7 @@ fn install_with_repair(
         logging: logging.map(|(job, template)| (job.dest, template)),
         version,
         later,
+        mesa_dir: None,
     })
 }
 
@@ -1043,6 +1048,9 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
     if proxy.active().is_some() {
         let hosts = game_dir.join(crate::proxy::HOSTS_FILE);
         std::fs::write(&hosts, proxy.hosts_file()).map_err(|e| crate::Error::io(&hosts, e))?;
+    }
+    if req.instance.software_opengl {
+        installation.mesa_dir = Some(mesa::ensure(req.dirs, progress)?);
     }
     let plan = plan(req, &installation);
     repair.finish();
@@ -1664,6 +1672,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
                 req.account.is_microsoft(),
                 &user_args,
             ))
+            .chain(inst.mesa_dir.as_deref().into_iter().flat_map(mesa::jvm_flags))
             .chain(
                 proxy
                     .active()
@@ -1722,6 +1731,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
         managed_runtime: java::managed_runtime(req.dirs, &inst.java),
         log_file: game_log_file(req),
         high_performance_gpu: settings.high_performance_gpu,
+        mesa_dir: inst.mesa_dir.clone(),
         maximize_window: settings.game_maximized && !settings.fullscreen,
         custom_max_heap: custom_max_heap.is_some(),
         shaders_switched_on: false,
@@ -2106,6 +2116,7 @@ mod tests {
             asset_index: String::new(),
             logging: None,
             later: None,
+            mesa_dir: None,
         };
         let plan = plan(
             &LaunchRequest {
@@ -2174,6 +2185,7 @@ mod tests {
             game_dir: PathBuf::new(),
             log_file: PathBuf::new(),
             high_performance_gpu: false,
+            mesa_dir: None,
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
@@ -2218,6 +2230,7 @@ mod tests {
             game_dir: PathBuf::new(),
             log_file: PathBuf::new(),
             high_performance_gpu: false,
+            mesa_dir: None,
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
@@ -2247,6 +2260,7 @@ mod tests {
             game_dir: PathBuf::new(),
             log_file: PathBuf::new(),
             high_performance_gpu: false,
+            mesa_dir: None,
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
@@ -2266,6 +2280,7 @@ mod tests {
             game_dir: PathBuf::new(),
             log_file: PathBuf::new(),
             high_performance_gpu: false,
+            mesa_dir: None,
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,

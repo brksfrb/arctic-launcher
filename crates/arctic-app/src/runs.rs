@@ -1477,6 +1477,26 @@ impl ArcticApp {
                 t!("tasks.it_was_slow_to_shut_down_which_happens"),
             ),
             Some(c) => {
+                // Auto-enable Software OpenGL (Mesa) when an older GPU fails with GLFW 65542/65543.
+                if diagnosis
+                    .as_ref()
+                    .is_some_and(|d| d.title == crash::OPENGL_UNAVAILABLE_TITLE)
+                {
+                    let mut switched = false;
+                    self.update_instance(instance_id, |i| {
+                        if !i.software_opengl {
+                            i.software_opengl = true;
+                            switched = true;
+                        }
+                    });
+                    if switched {
+                        self.toasts.push(
+                            Kind::Info,
+                            "Software OpenGL (Mesa) enabled",
+                            "Your GPU driver doesn't support OpenGL 3.2+. Switched this instance to Software OpenGL (Mesa) — click Play again to launch.",
+                        );
+                    }
+                }
                 // A crash the launcher can fix gets a "Fix it" button instead of the logs one.
                 let fix = diagnosis.as_ref().and_then(|d| d.fix.clone());
                 let (kind, heading, body) = match diagnosis {
