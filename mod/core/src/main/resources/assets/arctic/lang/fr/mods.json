@@ -1027,5 +1027,9 @@
   "mods.menu_panorama_hint": "Fait tourner le panorama derrière les menus hors d'un monde",
   "mods.custom_accent": "Couleur d'accent",
   "mods.custom_accent_reset_row": "Accent du thème",
-  "mods.custom_accent_reset": "Réinitialiser"
+  "mods.custom_accent_reset": "Réinitialiser",
+  "mods.block_overlay": "Surbrillance de bloc",
+  "mods.the_overlay_on_the_block_you_look_at": "Un remplissage coloré sur le bloc que vous regardez",
+  "mods.smoothly_cycles_through_rainbow_colors": "Fait défiler doucement les couleurs de l'arc-en-ciel",
+  "mods.pair_with_block_outline_to_recolor_or_thicken": "Associez-le à Contour du bloc pour colorer ou épaissir les bords."
 }

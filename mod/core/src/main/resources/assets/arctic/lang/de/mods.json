@@ -1027,5 +1027,9 @@
   "mods.menu_panorama_hint": "Dreht das Panorama hinter Glasmenüs außerhalb einer Welt",
   "mods.custom_accent": "Akzentfarbe",
   "mods.custom_accent_reset_row": "Design-Akzent",
-  "mods.custom_accent_reset": "Zurücksetzen"
+  "mods.custom_accent_reset": "Zurücksetzen",
+  "mods.block_overlay": "Block-Overlay",
+  "mods.the_overlay_on_the_block_you_look_at": "Eine farbige Füllung auf dem Block, den du ansiehst",
+  "mods.smoothly_cycles_through_rainbow_colors": "Wechselt sanft durch alle Regenbogenfarben",
+  "mods.pair_with_block_outline_to_recolor_or_thicken": "Mit Blockumriss kombinieren, um die Kantenlinien umzufärben oder zu verdicken."
 }

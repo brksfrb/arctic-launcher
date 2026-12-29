@@ -1027,5 +1027,9 @@
   "mods.menu_panorama_hint": "Gira o panorama atrás dos menus fora de um mundo",
   "mods.custom_accent": "Cor de destaque",
   "mods.custom_accent_reset_row": "Destaque do tema",
-  "mods.custom_accent_reset": "Redefinir"
+  "mods.custom_accent_reset": "Redefinir",
+  "mods.block_overlay": "Sobreposição de bloco",
+  "mods.the_overlay_on_the_block_you_look_at": "Um preenchimento colorido no bloco para onde olhas",
+  "mods.smoothly_cycles_through_rainbow_colors": "Alterna suavemente pelas cores do arco-íris",
+  "mods.pair_with_block_outline_to_recolor_or_thicken": "Combina com Contorno do bloco para mudar a cor ou espessura das bordas."
 }

@@ -1027,5 +1027,9 @@
   "mods.menu_panorama_hint": "Paaikutin ang panorama sa likod ng mga menu sa labas ng world",
   "mods.custom_accent": "Accent color",
   "mods.custom_accent_reset_row": "Theme accent",
-  "mods.custom_accent_reset": "I-reset"
+  "mods.custom_accent_reset": "I-reset",
+  "mods.block_overlay": "Block Overlay",
+  "mods.the_overlay_on_the_block_you_look_at": "May kulay na patong sa block na tinitingnan mo",
+  "mods.smoothly_cycles_through_rainbow_colors": "Maayos na umiikot sa mga kulay ng bahaghari",
+  "mods.pair_with_block_outline_to_recolor_or_thicken": "Isama sa Block Outline upang palitan ang kulay o kapal ng mga linya sa gilid."
 }

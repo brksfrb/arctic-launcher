@@ -1027,5 +1027,9 @@
   "mods.menu_panorama_hint": "Spin the panorama behind glassy menus outside a world",
   "mods.custom_accent": "Accent color",
   "mods.custom_accent_reset_row": "Theme accent",
-  "mods.custom_accent_reset": "Reset"
+  "mods.custom_accent_reset": "Reset",
+  "mods.block_overlay": "Block Overlay",
+  "mods.the_overlay_on_the_block_you_look_at": "A filled color overlay on the block you look at",
+  "mods.smoothly_cycles_through_rainbow_colors": "Smoothly cycles through rainbow colors",
+  "mods.pair_with_block_outline_to_recolor_or_thicken": "Pair with Block Outline to recolor or thicken the edge lines."
 }

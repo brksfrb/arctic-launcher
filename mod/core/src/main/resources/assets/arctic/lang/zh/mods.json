@@ -1027,5 +1027,9 @@
   "mods.menu_panorama_hint": "在世界外于玻璃菜单后方旋转全景背景",
   "mods.custom_accent": "强调色",
   "mods.custom_accent_reset_row": "主题默认强调色",
-  "mods.custom_accent_reset": "重置"
+  "mods.custom_accent_reset": "重置",
+  "mods.block_overlay": "方块填充高亮",
+  "mods.the_overlay_on_the_block_you_look_at": "为你注视的方块添加半透明彩色填充高亮",
+  "mods.smoothly_cycles_through_rainbow_colors": "平滑循环显示彩虹颜色",
+  "mods.pair_with_block_outline_to_recolor_or_thicken": "可与方块边框配合使用以更改边线颜色或粗细。"
 }

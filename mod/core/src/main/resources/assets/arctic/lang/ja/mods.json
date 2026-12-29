@@ -1027,5 +1027,9 @@
   "mods.menu_panorama_hint": "ワールド外のガラスメニュー背面でパノラマを回転",
   "mods.custom_accent": "アクセントカラー",
   "mods.custom_accent_reset_row": "テーマのアクセント",
-  "mods.custom_accent_reset": "リセット"
+  "mods.custom_accent_reset": "リセット",
+  "mods.block_overlay": "ブロックオーバーレイ",
+  "mods.the_overlay_on_the_block_you_look_at": "見ているブロックの面を半透明の色で強調表示します",
+  "mods.smoothly_cycles_through_rainbow_colors": "虹色を滑らかに循環させます",
+  "mods.pair_with_block_outline_to_recolor_or_thicken": "ブロック枠線と併用すると枠線の色や太さも変更できます。"
 }

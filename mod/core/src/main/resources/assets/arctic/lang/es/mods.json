@@ -1027,5 +1027,9 @@
   "mods.menu_panorama_hint": "Gira el panorama detrás de los menús fuera del mundo",
   "mods.custom_accent": "Color de acento",
   "mods.custom_accent_reset_row": "Acento del tema",
-  "mods.custom_accent_reset": "Restablecer"
+  "mods.custom_accent_reset": "Restablecer",
+  "mods.block_overlay": "Superposición de bloque",
+  "mods.the_overlay_on_the_block_you_look_at": "Una capa de color sobre el bloque que miras",
+  "mods.smoothly_cycles_through_rainbow_colors": "Cambia suavemente por los colores del arcoíris",
+  "mods.pair_with_block_outline_to_recolor_or_thicken": "Combínalo con Contorno de bloque para cambiar el color o grosor del borde."
 }

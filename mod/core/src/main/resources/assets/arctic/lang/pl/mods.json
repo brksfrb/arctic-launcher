@@ -1027,5 +1027,9 @@
   "mods.menu_panorama_hint": "Obracaj panoramę za szklanymi menu poza światem",
   "mods.custom_accent": "Kolor akcentu",
   "mods.custom_accent_reset_row": "Akcent motywu",
-  "mods.custom_accent_reset": "Resetuj"
+  "mods.custom_accent_reset": "Resetuj",
+  "mods.block_overlay": "Nakładka na blok",
+  "mods.the_overlay_on_the_block_you_look_at": "Kolorowe wypełnienie na bloku, na który patrzysz",
+  "mods.smoothly_cycles_through_rainbow_colors": "Płynnie zmienia kolory tęczy",
+  "mods.pair_with_block_outline_to_recolor_or_thicken": "Połącz z Obrysem bloku, aby zmienić kolor lub grubość krawędzi."
 }
