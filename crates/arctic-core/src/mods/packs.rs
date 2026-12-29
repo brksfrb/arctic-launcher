@@ -465,6 +465,65 @@ pub fn set_active(
     update_active(kind, game_dir, game, file_name, on)
 }
 
+/// Currently active resource pack file names in priority order (bottom-to-top, matching `options.txt`).
+pub fn active_resource_packs(game_dir: &Path, game: &str) -> Vec<String> {
+    active_names(PackKind::Resource, game_dir, game)
+}
+
+/// Replace all file-based resource packs in `options.txt` with `file_names` (preserving built-in
+/// entries like `"vanilla"` and `"fabric"`). Missing files are skipped gracefully.
+/// Returns the number of packs applied.
+pub fn apply_resource_pack_stack(
+    game_dir: &Path,
+    game: &str,
+    file_names: &[String],
+) -> Result<usize> {
+    let _reservation = reserve_for_edit(game_dir)?;
+    let path = game_dir.join(OPTIONS);
+    let options = match std::fs::read_to_string(&path) {
+        Ok(options) => options,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(Error::io(&path, e)),
+    };
+    let bare_names = uses_bare_pack_names(game);
+    let mut packs = resource_packs(&options)?.unwrap_or_else(|| {
+        if bare_names {
+            Vec::new()
+        } else {
+            vec!["vanilla".into()]
+        }
+    });
+    if bare_names {
+        let installed: HashSet<String> = list(PackKind::Resource, game_dir, game)
+            .into_iter()
+            .map(|p| p.file_name)
+            .collect();
+        packs.retain(|p| p.contains('/') || !installed.contains(p));
+    } else {
+        packs.retain(|p| !p.starts_with("file/"));
+    }
+    let mut applied = 0usize;
+    for name in file_names {
+        if pack_path(PackKind::Resource, game_dir, name).is_ok() {
+            let entry = if bare_names {
+                name.clone()
+            } else {
+                format!("file/{name}")
+            };
+            if !packs.contains(&entry) {
+                packs.push(entry);
+                applied += 1;
+            }
+        }
+    }
+    let line = format!("{RESOURCE_PACKS_KEY}{}", serde_json::to_string(&packs)?);
+    crate::storage::write_atomic(
+        &path,
+        replace_or_add(&options, RESOURCE_PACKS_KEY, &line).as_bytes(),
+    )?;
+    Ok(applied)
+}
+
 pub(super) fn reserve_for_edit(game_dir: &Path) -> Result<std::fs::File> {
     if let Some(reservation) = crate::launch::session::try_reserve_dir(game_dir)?
         && !crate::sharing::client::in_use(game_dir)

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use arctic_core::instances::Instance;
 use arctic_core::mods::iris_auto;
 use arctic_core::mods::pack_groups::PackGroups;
+use arctic_core::mods::pack_presets::PackPresets;
 use arctic_core::mods::pack_info::PackInfo;
 use arctic_core::mods::pack_updates::{PackUpdate, UpdateCheck, UpdateReport};
 use arctic_core::mods::packs::{self, Pack, PackKind};
@@ -70,6 +71,10 @@ pub struct PacksUi {
     groups: PackGroups,
     /// The name being typed for a new group.
     new_group: String,
+    /// Saved resource pack stack presets for the current game folder.
+    presets: PackPresets,
+    /// The name being typed to save a new resource pack preset.
+    new_preset: String,
     pub(super) installing: HashSet<String>,
     typed_at: Option<f64>,
     /// "Look for updates" per instance and kind.
@@ -98,6 +103,8 @@ impl Default for PacksUi {
             installed: Vec::new(),
             groups: PackGroups::default(),
             new_group: String::new(),
+            presets: PackPresets::default(),
+            new_preset: String::new(),
             installing: HashSet::new(),
             typed_at: None,
             updates: HashMap::new(),
@@ -191,6 +198,9 @@ impl ArcticApp {
         });
         ui.add_space(6.0);
         self.pack_updates_card(ui, instance);
+        if self.inst.packs.kind == PackKind::Resource {
+            self.pack_presets_card(ui, instance);
+        }
         self.installed_packs(ui, instance);
         ui.add_space(12.0);
         self.rp_search_bar(ui, instance);
@@ -205,6 +215,115 @@ impl ArcticApp {
         self.inst.packs.installed =
             packs::list(self.inst.packs.kind, &game_dir, &self.pack_game(instance));
         self.inst.packs.groups = PackGroups::load(&game_dir);
+        self.inst.packs.presets = PackPresets::load(&game_dir);
+    }
+
+    fn pack_presets_card(&mut self, ui: &mut egui::Ui, instance: &Instance) {
+        let p = self.palette();
+        let game_dir = instance.game_dir(&self.dirs);
+        let game = self.pack_game(instance);
+        let active_stack = packs::active_resource_packs(&game_dir, &game);
+        let active_match = self
+            .inst
+            .packs
+            .presets
+            .active_match(&active_stack)
+            .map(str::to_owned);
+        let presets = self.inst.packs.presets.presets.clone();
+        let mut apply_preset: Option<(String, Vec<String>)> = None;
+        let mut delete_preset: Option<String> = None;
+        let mut save_preset = false;
+
+        theme::card(p).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(t!("instances.presets"))
+                        .strong()
+                        .color(p.text),
+                );
+                if presets.is_empty() {
+                    ui.label(
+                        RichText::new(t!("instances.presets_hint"))
+                            .small()
+                            .color(p.muted),
+                    );
+                } else {
+                    for preset in &presets {
+                        let is_active = active_match.as_deref() == Some(preset.name.as_str());
+                        let tip = if preset.packs.is_empty() {
+                            t!("instances.preset_empty").to_owned()
+                        } else {
+                            preset.packs.join("
+")
+                        };
+                        if widgets::button(ui, p, None, &preset.name, is_active)
+                            .on_hover_text(tip)
+                            .clicked()
+                        {
+                            apply_preset = Some((preset.name.clone(), preset.packs.clone()));
+                        }
+                        if widgets::icon_button(ui, p, Icon::Close, t!("instances.delete_preset"))
+                            .clicked()
+                        {
+                            delete_preset = Some(preset.name.clone());
+                        }
+                    }
+                }
+                ui.add_space(6.0);
+                let field = ui.add(
+                    widgets::text_field(&mut self.inst.packs.new_preset)
+                        .hint_text(t!("instances.preset_name"))
+                        .char_limit(arctic_core::mods::pack_presets::MAX_NAME)
+                        .desired_width(140.0),
+                );
+                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let can_save = !self.inst.packs.new_preset.trim().is_empty();
+                if (ui
+                    .add_enabled_ui(can_save, |ui| {
+                        widgets::button(ui, p, Some(Icon::Plus), t!("instances.save_preset"), false)
+                    })
+                    .inner
+                    .clicked()
+                    || (enter && can_save))
+                {
+                    save_preset = true;
+                }
+            });
+        });
+        ui.add_space(8.0);
+
+        if save_preset {
+            let raw = std::mem::take(&mut self.inst.packs.new_preset);
+            if let Some(name) = self.inst.packs.presets.upsert(&raw, active_stack) {
+                match self.inst.packs.presets.save(&game_dir) {
+                    Ok(()) => self.toasts.push(
+                        Kind::Success,
+                        tf!("instances.preset_saved", name = name),
+                        "",
+                    ),
+                    Err(e) => self.toasts.push(Kind::Error, t!("instances.presets"), e.to_string()),
+                }
+            }
+        }
+        if let Some((name, stack)) = apply_preset {
+            match packs::apply_resource_pack_stack(&game_dir, &game, &stack) {
+                Ok(_) => {
+                    self.refresh_packs(instance);
+                    self.toasts.push(
+                        Kind::Success,
+                        tf!("instances.preset_applied", name = name),
+                        "",
+                    );
+                }
+                Err(e) => self.toasts.push(Kind::Error, t!("instances.presets"), e.to_string()),
+            }
+        }
+        if let Some(name) = delete_preset {
+            if self.inst.packs.presets.remove(&name) {
+                let _ = self.inst.packs.presets.save(&game_dir);
+            }
+        }
     }
 
     fn installed_packs(&mut self, ui: &mut egui::Ui, instance: &Instance) {

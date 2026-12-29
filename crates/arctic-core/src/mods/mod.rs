@@ -24,6 +24,7 @@ pub mod modpack;
 mod modrinth;
 mod needs;
 pub mod pack_groups;
+pub mod pack_presets;
 pub mod pack_index;
 pub mod pack_info;
 pub mod pack_preview;
