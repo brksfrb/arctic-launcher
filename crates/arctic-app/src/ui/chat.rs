@@ -99,6 +99,46 @@ fn friend_dot_color(p: &theme::Palette, f: &Friend) -> Color32 {
     }
 }
 
+fn message_local_time(sent: u64) -> Option<chrono::DateTime<chrono::Local>> {
+    use chrono::{Local, TimeZone};
+    if sent == 0 {
+        return None;
+    }
+    if sent >= 1_000_000_000_000 {
+        Local.timestamp_millis_opt(sent as i64).single()
+    } else {
+        Local.timestamp_opt(sent as i64, 0).single()
+    }
+}
+
+fn format_date_divider(date: chrono::NaiveDate, today: chrono::NaiveDate) -> String {
+    if date == today {
+        t!("social.today").to_owned()
+    } else if today.pred_opt() == Some(date) {
+        t!("social.yesterday").to_owned()
+    } else {
+        date.format("%b %-d, %Y").to_string()
+    }
+}
+
+/// If the system clipboard currently holds an image (e.g. Win+Shift+S or Copy Image),
+/// write it as a PNG to a temporary file and return its path.
+fn save_clipboard_image() -> Option<std::path::PathBuf> {
+    let mut cb = arboard::Clipboard::new().ok()?;
+    let img = cb.get_image().ok()?;
+    let rgba = image::RgbaImage::from_raw(
+        img.width as u32,
+        img.height as u32,
+        img.bytes.into_owned(),
+    )?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let path = std::env::temp_dir().join(format!("arctic-chat-paste-{nanos}.png"));
+    rgba.save_with_format(&path, image::ImageFormat::Png).ok()?;
+    Some(path)
+}
+
 fn friend_status_text(f: &Friend) -> String {
     match (&f.server, f.in_game, f.online) {
         (Some(s), _, _) => tf!("social.playing_on", s = s),
@@ -646,7 +686,7 @@ impl ArcticApp {
         ui.add_space(1.0);
 
         // Reserve space at the bottom for the composer (plus screenshot picker if open).
-        let picker_extra = if self.chat.picking { PICKER_H + 18.0 } else { 0.0 };
+        let picker_extra = if self.chat.picking { PICKER_H + 54.0 } else { 0.0 };
         let composer_h = 62.0 + picker_extra;
         let messages_h = (ui.available_height() - composer_h).max(100.0);
         let bubble_max = (ui.available_width() * 0.68).clamp(220.0, 560.0);
@@ -680,7 +720,57 @@ impl ArcticApp {
                                 );
                             });
                         }
+                        let today = chrono::Local::now().date_naive();
+                        let mut last_day: Option<chrono::NaiveDate> = None;
                         for m in &self.chat.messages {
+                            let dt = message_local_time(m.sent);
+                            if let Some(dt) = dt {
+                                let day = dt.date_naive();
+                                if last_day != Some(day) {
+                                    last_day = Some(day);
+                                    ui.add_space(6.0);
+                                    let label = format_date_divider(day, today);
+                                    let (div_rect, _) = ui.allocate_exact_size(
+                                        vec2(ui.available_width(), 20.0),
+                                        Sense::hover(),
+                                    );
+                                    let font = FontId::proportional(11.0);
+                                    let galley = ui.painter().layout_no_wrap(
+                                        label,
+                                        font,
+                                        p.muted.gamma_multiply(0.85),
+                                    );
+                                    let text_w = galley.size().x;
+                                    let cy = div_rect.center().y;
+                                    let cx = div_rect.center().x;
+                                    let pad = 10.0;
+                                    let line_stroke =
+                                        egui::Stroke::new(1.0, p.card_stroke.gamma_multiply(0.7));
+                                    if cx - text_w * 0.5 - pad > div_rect.left() {
+                                        ui.painter().hline(
+                                            div_rect.left()..=(cx - text_w * 0.5 - pad),
+                                            cy,
+                                            line_stroke,
+                                        );
+                                    }
+                                    if cx + text_w * 0.5 + pad < div_rect.right() {
+                                        ui.painter().hline(
+                                            (cx + text_w * 0.5 + pad)..=div_rect.right(),
+                                            cy,
+                                            line_stroke,
+                                        );
+                                    }
+                                    ui.painter().galley(
+                                        egui::pos2(
+                                            cx - text_w * 0.5,
+                                            cy - galley.size().y * 0.5,
+                                        ),
+                                        galley,
+                                        p.muted,
+                                    );
+                                    ui.add_space(6.0);
+                                }
+                            }
                             let mine = m.from != friend;
                             let layout = if mine {
                                 Layout::right_to_left(Align::Min)
@@ -715,6 +805,14 @@ impl ArcticApp {
                                                     RichText::new(&m.text).color(p.text),
                                                 )
                                                 .wrap(),
+                                            );
+                                        }
+                                        if let Some(dt) = dt {
+                                            let ts = dt.format("%H:%M").to_string();
+                                            ui.label(
+                                                RichText::new(ts)
+                                                    .size(10.0)
+                                                    .color(p.muted.gamma_multiply(0.8)),
                                             );
                                         }
                                     });
@@ -757,6 +855,13 @@ impl ArcticApp {
                             .char_limit(500)
                             .desired_width((ui.available_width() - 92.0).max(120.0)),
                     );
+                    let paste_combo = ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::V));
+                    if paste_combo
+                        && !self.chat.sending.contains_key(&friend)
+                        && let Some(path) = save_clipboard_image()
+                    {
+                        self.chat_send_screenshot(friend.clone(), path);
+                    }
                     let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     let ready = !self.chat.draft.trim().is_empty()
                         && !self.chat.sending.contains_key(&friend);
@@ -792,35 +897,42 @@ impl ArcticApp {
         }
     }
 
-    /// The newest screenshots; pick one to send it.
+    /// Pick a recent screenshot or any image file from disk to send (Ctrl+V also pastes images).
     fn screenshot_picker(&mut self, ui: &mut egui::Ui, friend: &str) {
         let p = self.palette();
-        let Some(shots) = self.recent_shots(PICKER_COUNT) else {
-            ui.spinner();
-            return;
-        };
-        if shots.is_empty() {
+        let mut chosen: Option<std::path::PathBuf> = None;
+        ui.horizontal(|ui| {
+            if widgets::button(ui, p, Some(Icon::Folder), t!("social.choose_image"), false)
+                .clicked()
+            {
+                chosen = rfd::FileDialog::new()
+                    .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+                    .pick_file();
+            }
             ui.label(
-                RichText::new(t!("social.no_screenshots_yet_f2_in_game"))
+                RichText::new(t!("social.paste_image_hint"))
                     .small()
                     .color(p.muted),
             );
-            return;
-        }
-        let mut chosen = None;
-        egui::ScrollArea::horizontal()
-            .id_salt("chat_picker")
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    for shot in &shots {
-                        let r = self.shot_thumb(ui, shot, vec2(PICKER_W, PICKER_H));
-                        if r.on_hover_text(t!("social.send_this")).clicked() {
-                            chosen = Some(shot.path.clone());
-                        }
-                    }
-                });
-            });
+        });
         ui.add_space(4.0);
+        if let Some(shots) = self.recent_shots(PICKER_COUNT) {
+            if !shots.is_empty() {
+                egui::ScrollArea::horizontal()
+                    .id_salt("chat_picker")
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for shot in &shots {
+                                let r = self.shot_thumb(ui, shot, vec2(PICKER_W, PICKER_H));
+                                if r.on_hover_text(t!("social.send_this")).clicked() {
+                                    chosen = Some(shot.path.clone());
+                                }
+                            }
+                        });
+                    });
+                ui.add_space(4.0);
+            }
+        }
         if let Some(path) = chosen
             && self.chat_send_screenshot(friend.to_owned(), path)
         {

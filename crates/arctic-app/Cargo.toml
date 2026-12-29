@@ -9,6 +9,7 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 arctic-core = { path = "../arctic-core" }
 # Captured panoramas: frames and MP4 export (OpenH264 compiled in).
 arctic-panorama = { path = "../arctic-panorama" }

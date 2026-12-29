@@ -279,13 +279,13 @@ impl ArcticApp {
                 );
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let can_save = !self.inst.packs.new_preset.trim().is_empty();
-                if (ui
+                if ui
                     .add_enabled_ui(can_save, |ui| {
                         widgets::button(ui, p, Some(Icon::Plus), t!("instances.save_preset"), false)
                     })
                     .inner
                     .clicked()
-                    || (enter && can_save))
+                    || (enter && can_save)
                 {
                     save_preset = true;
                 }

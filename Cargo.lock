@@ -324,6 +324,7 @@ dependencies = [
  "arctic-panorama",
  "arctic-share",
  "arctic-voice",
+ "chrono",
  "discord-rich-presence",
  "eframe",
  "egui_commonmark",
