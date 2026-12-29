@@ -18,6 +18,7 @@
   "nav.bug": "Ошибка",
   "nav.cancel": "Отмена",
   "nav.change_icon": "Сменить значок",
+  "nav.chat": "Чат",
   "nav.check_for_updates": "Проверить обновления",
   "nav.checking": "Проверка…",
   "nav.checking_replies": "Проверяем ответы…",
@@ -31,6 +32,7 @@
   "nav.crashes_are_explained_and_fixed_where_arctic": "Вылеты объясняются и, где Arctic может, исправляются.",
   "nav.data_folder": "Папка данных: {root}",
   "nav.discord_name_or_email_if_you_want_an_answer": "Имя в Discord или e-mail, если хотите получить ответ",
+  "nav.discover": "Обзор",
   "nav.dismiss": "Скрыть",
   "nav.download_official_build": "Скачать с arcticlauncher.com",
   "nav.downloading_update": "Загрузка обновления… {format_bytes} / {format_bytes2}",
@@ -44,6 +46,7 @@
   "nav.instances": "Сборки",
   "nav.interface_size": "Размер интерфейса",
   "nav.interface_size_auto": "Авто",
+  "nav.internal_test_build": "Внутренняя тестовая сборка",
   "nav.isnt_a_folder": "{desktop} — не папка",
   "nav.it_goes_straight_to_the_arctic_team_nothing": "Сообщение уходит прямо команде Arctic. Ничего не отправится, пока вы не нажмёте «Отправить».",
   "nav.join_the_discord": "Присоединиться к Discord",
@@ -157,7 +160,5 @@
   "nav.what_would_you_like_arctic_to_do": "Что вы хотели бы от Arctic?",
   "nav.whats_new": "Что нового",
   "nav.your_text_is_still_here": "{e}. Ваш текст на месте.",
-  "nav.youre_on_the_latest_version": "У вас последняя версия.",
-  "nav.internal_test_build": "Внутренняя тестовая сборка",
-  "nav.discover": "Обзор"
+  "nav.youre_on_the_latest_version": "У вас последняя версия."
 }

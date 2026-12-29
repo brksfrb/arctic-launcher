@@ -18,6 +18,7 @@
   "nav.bug": "Bug",
   "nav.cancel": "Cancel",
   "nav.change_icon": "Change icon",
+  "nav.chat": "Chat",
   "nav.check_for_updates": "Check for Updates",
   "nav.checking": "Checking…",
   "nav.checking_replies": "Checking for replies…",
@@ -31,6 +32,7 @@
   "nav.crashes_are_explained_and_fixed_where_arctic": "Crashes are explained, and fixed where Arctic can.",
   "nav.data_folder": "Data folder: {root}",
   "nav.discord_name_or_email_if_you_want_an_answer": "Discord name or email, if you want an answer",
+  "nav.discover": "Discover",
   "nav.dismiss": "Dismiss",
   "nav.download_official_build": "Download it from arcticlauncher.com",
   "nav.downloading_update": "Downloading update… {format_bytes} / {format_bytes2}",
@@ -44,6 +46,7 @@
   "nav.instances": "Instances",
   "nav.interface_size": "Interface size",
   "nav.interface_size_auto": "Auto",
+  "nav.internal_test_build": "Internal test build",
   "nav.isnt_a_folder": "{desktop} isn't a folder",
   "nav.it_goes_straight_to_the_arctic_team_nothing": "It goes straight to the Arctic team. Nothing is sent until you press Send.",
   "nav.join_the_discord": "Join the Discord",
@@ -157,7 +160,5 @@
   "nav.what_would_you_like_arctic_to_do": "What would you like Arctic to do?",
   "nav.whats_new": "What's new",
   "nav.your_text_is_still_here": "{e}. Your text is still here.",
-  "nav.youre_on_the_latest_version": "You're on the latest version.",
-  "nav.internal_test_build": "Internal test build",
-  "nav.discover": "Discover"
+  "nav.youre_on_the_latest_version": "You're on the latest version."
 }

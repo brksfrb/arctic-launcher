@@ -18,6 +18,7 @@
   "nav.bug": "Hata",
   "nav.cancel": "İptal",
   "nav.change_icon": "Simgeyi değiştir",
+  "nav.chat": "Sohbet",
   "nav.check_for_updates": "Güncellemeleri denetle",
   "nav.checking": "Denetleniyor…",
   "nav.checking_replies": "Yanıtlar kontrol ediliyor…",
@@ -31,6 +32,7 @@
   "nav.crashes_are_explained_and_fixed_where_arctic": "Çökmeler açıklanır ve Arctic'in yapabildiği yerde düzeltilir.",
   "nav.data_folder": "Veri klasörü: {root}",
   "nav.discord_name_or_email_if_you_want_an_answer": "Yanıt istiyorsan Discord adın veya e-postan",
+  "nav.discover": "Keşfet",
   "nav.dismiss": "Kapat",
   "nav.download_official_build": "arcticlauncher.com adresinden indir",
   "nav.downloading_update": "Güncelleme indiriliyor… {format_bytes} / {format_bytes2}",
@@ -44,6 +46,7 @@
   "nav.instances": "Örnekler",
   "nav.interface_size": "Arayüz boyutu",
   "nav.interface_size_auto": "Otomatik",
+  "nav.internal_test_build": "Dahili test sürümü",
   "nav.isnt_a_folder": "{desktop} bir klasör değil",
   "nav.it_goes_straight_to_the_arctic_team_nothing": "Doğrudan Arctic ekibine gider. Gönder'e basana kadar hiçbir şey gönderilmez.",
   "nav.join_the_discord": "Discord'a katıl",
@@ -157,7 +160,5 @@
   "nav.what_would_you_like_arctic_to_do": "Arctic'in ne yapmasını istersin?",
   "nav.whats_new": "Yenilikler",
   "nav.your_text_is_still_here": "{e}. Yazdıkların hâlâ burada.",
-  "nav.youre_on_the_latest_version": "En son sürümdesin.",
-  "nav.internal_test_build": "Dahili test sürümü",
-  "nav.discover": "Keşfet"
+  "nav.youre_on_the_latest_version": "En son sürümdesin."
 }

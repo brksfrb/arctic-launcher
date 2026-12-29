@@ -18,6 +18,7 @@
   "nav.bug": "问题",
   "nav.cancel": "取消",
   "nav.change_icon": "更换图标",
+  "nav.chat": "聊天",
   "nav.check_for_updates": "检查更新",
   "nav.checking": "检查中…",
   "nav.checking_replies": "正在查看回复…",
@@ -31,6 +32,7 @@
   "nav.crashes_are_explained_and_fixed_where_arctic": "崩溃会被解释清楚，Arctic 能修的会直接修好。",
   "nav.data_folder": "数据文件夹：{root}",
   "nav.discord_name_or_email_if_you_want_an_answer": "想要回复的话，留下 Discord 名字或邮箱",
+  "nav.discover": "发现",
   "nav.dismiss": "忽略",
   "nav.download_official_build": "从 arcticlauncher.com 下载",
   "nav.downloading_update": "正在下载更新… {format_bytes} / {format_bytes2}",
@@ -44,6 +46,7 @@
   "nav.instances": "实例",
   "nav.interface_size": "界面大小",
   "nav.interface_size_auto": "自动",
+  "nav.internal_test_build": "内部测试版",
   "nav.isnt_a_folder": "{desktop} 不是文件夹",
   "nav.it_goes_straight_to_the_arctic_team_nothing": "会直接发给 Arctic 团队。在你按下“发送”之前不会发送任何内容。",
   "nav.join_the_discord": "加入 Discord",
@@ -157,7 +160,5 @@
   "nav.what_would_you_like_arctic_to_do": "你希望 Arctic 做些什么？",
   "nav.whats_new": "新变化",
   "nav.your_text_is_still_here": "{e}。你的文字还在。",
-  "nav.youre_on_the_latest_version": "你已经是最新版本。",
-  "nav.internal_test_build": "内部测试版",
-  "nav.discover": "发现"
+  "nav.youre_on_the_latest_version": "你已经是最新版本。"
 }

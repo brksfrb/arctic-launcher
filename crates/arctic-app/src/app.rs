@@ -87,6 +87,7 @@ pub enum Tab {
     Bedrock,
     Skins,
     Together,
+    Chat,
     Screenshots,
     Stats,
     Logs,
@@ -97,7 +98,7 @@ pub enum Tab {
 impl Tab {
     /// In the order the sidebar lists them, in sections (see `SECTION_STARTS` in the sidebar): playing, you and
     /// your friends, what the games made, then the launcher itself.
-    pub const ALL: [Tab; 13] = [
+    pub const ALL: [Tab; 14] = [
         Tab::Play,
         Tab::Instances,
         Tab::Servers,
@@ -106,6 +107,7 @@ impl Tab {
         Tab::Accounts,
         Tab::Skins,
         Tab::Together,
+        Tab::Chat,
         Tab::Screenshots,
         Tab::Logs,
         Tab::Stats,

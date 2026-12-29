@@ -38,6 +38,8 @@ pub enum ToastAction {
     ShowLogs(crate::tasks::LaunchId),
     /// Open the Friends page (an invite came in).
     OpenFriends,
+    /// Open the Chat tab directly to this friend's conversation.
+    OpenChat { friend: String, name: String },
     /// Link a newly added account into the profile of `into`.
     LinkAccount { into: String, other: String },
     /// Send this run's crash report to Arctic.
@@ -55,7 +57,7 @@ impl ToastAction {
     fn label(&self) -> &'static str {
         match self {
             ToastAction::ShowLogs(_) => t!("nav.view_logs"),
-            ToastAction::OpenFriends => t!("nav.open"),
+            ToastAction::OpenFriends | ToastAction::OpenChat { .. } => t!("nav.open"),
             ToastAction::LinkAccount { .. } => t!("nav.link"),
             ToastAction::SendCrash(_) => t!("nav.send_report"),
             ToastAction::WhatsNew(_) => t!("nav.whats_new"),

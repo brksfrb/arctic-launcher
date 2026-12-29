@@ -17,6 +17,8 @@ pub enum Icon {
     Shirt,
     /// Two people (play together).
     Friends,
+    /// A speech bubble (Chat).
+    Chat,
     Layers,
     /// A compass (Discover).
     Compass,
@@ -140,6 +142,20 @@ pub fn draw(painter: &Painter, icon: Icon, rect: Rect, color: Color32) {
             };
             person(-0.36, 0.9);
             person(0.4, 0.8);
+        }
+        Icon::Chat => {
+            poly(
+                &[
+                    vec2(-0.72, -0.62),
+                    vec2(0.72, -0.62),
+                    vec2(0.72, 0.34),
+                    vec2(-0.18, 0.34),
+                    vec2(-0.56, 0.72),
+                    vec2(-0.48, 0.34),
+                    vec2(-0.72, 0.34),
+                ],
+                true,
+            );
         }
         Icon::Layers => {
             for dy in [-0.45, 0.0, 0.45] {

@@ -18,6 +18,7 @@
   "nav.bug": "Fout",
   "nav.cancel": "Annuleren",
   "nav.change_icon": "Pictogram wijzigen",
+  "nav.chat": "Chat",
   "nav.check_for_updates": "Zoeken naar updates",
   "nav.checking": "Controleren…",
   "nav.checking_replies": "Controleren op antwoorden…",
@@ -31,6 +32,7 @@
   "nav.crashes_are_explained_and_fixed_where_arctic": "Crashes worden uitgelegd en, waar Arctic kan, opgelost.",
   "nav.data_folder": "Gegevensmap: {root}",
   "nav.discord_name_or_email_if_you_want_an_answer": "Discord-naam of e-mail, als je een antwoord wilt",
+  "nav.discover": "Ontdekken",
   "nav.dismiss": "Sluiten",
   "nav.download_official_build": "Download deze van arcticlauncher.com",
   "nav.downloading_update": "Update downloaden… {format_bytes} / {format_bytes2}",
@@ -44,6 +46,7 @@
   "nav.instances": "Instanties",
   "nav.interface_size": "Interfacegrootte",
   "nav.interface_size_auto": "Auto",
+  "nav.internal_test_build": "Interne testversie",
   "nav.isnt_a_folder": "{desktop} is geen map",
   "nav.it_goes_straight_to_the_arctic_team_nothing": "Het gaat rechtstreeks naar het Arctic-team. Er wordt niets verstuurd tot je op Verzenden drukt.",
   "nav.join_the_discord": "Word lid van de Discord",
@@ -157,7 +160,5 @@
   "nav.what_would_you_like_arctic_to_do": "Wat zou je willen dat Arctic doet?",
   "nav.whats_new": "Wat is nieuw",
   "nav.your_text_is_still_here": "{e}. Je tekst staat er nog.",
-  "nav.youre_on_the_latest_version": "Je hebt de nieuwste versie.",
-  "nav.internal_test_build": "Interne testversie",
-  "nav.discover": "Ontdekken"
+  "nav.youre_on_the_latest_version": "Je hebt de nieuwste versie."
 }

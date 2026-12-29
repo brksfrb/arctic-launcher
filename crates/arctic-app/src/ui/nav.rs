@@ -15,7 +15,7 @@ const ACCOUNT_BOTTOM_GAP: f32 = 4.0;
 const ITEM_HEIGHT: f32 = 40.0;
 const ITEM_GAP: f32 = 4.0;
 /// The sidebar's rows start a new section here (an index into `Tab::ALL`), with a bigger gap before them.
-const SECTION_STARTS: [usize; 3] = [5, 8, 11];
+const SECTION_STARTS: [usize; 3] = [5, 9, 12];
 const SECTION_GAP: f32 = 12.0;
 /// Highlight slide duration (cubic ease-out, so it feels snappy).
 const SLIDE_TIME: f32 = 0.14;
@@ -30,6 +30,7 @@ fn tab_info(tab: Tab) -> (Icon, &'static str) {
         Tab::Bedrock => (Icon::Cube, t!("nav.bedrock")),
         Tab::Skins => (Icon::Shirt, t!("nav.cosmetics")),
         Tab::Together => (Icon::Friends, t!("nav.friends")),
+        Tab::Chat => (Icon::Chat, t!("nav.chat")),
         Tab::Screenshots => (Icon::Image, t!("nav.screenshots")),
         Tab::Stats => (Icon::Star, t!("nav.stats")),
         Tab::Logs => (Icon::Document, t!("nav.logs")),
@@ -161,6 +162,31 @@ impl ArcticApp {
                 FontId::proportional(15.0),
                 color,
             );
+            if tab == Tab::Chat {
+                let unread = self.unread_chat_count();
+                if unread > 0 {
+                    let badge = if unread > 99 {
+                        "99+".to_owned()
+                    } else {
+                        unread.to_string()
+                    };
+                    let font = FontId::proportional(11.0);
+                    let galley = ui.painter().layout_no_wrap(badge, font, p.on_accent);
+                    let bw = (galley.size().x + 12.0).max(20.0);
+                    let bh = 18.0;
+                    let pill_rect = egui::Rect::from_center_size(
+                        rect.right_center() - vec2(12.0 + bw * 0.5, 0.0),
+                        vec2(bw, bh),
+                    );
+                    ui.painter()
+                        .rect_filled(pill_rect, CornerRadius::same(9), p.accent);
+                    ui.painter().galley(
+                        pill_rect.center() - galley.size() * 0.5,
+                        galley,
+                        p.on_accent,
+                    );
+                }
+            }
             if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 if tab == Tab::Discover && self.tab != Tab::Discover {
                     self.inst.hub.target = None;

@@ -135,6 +135,16 @@ impl ArcticApp {
                         .show(ui, |ui| self.skins_tab(ui));
                     return;
                 }
+                if self.tab == Tab::Chat {
+                    // Split-pane DM layout: friends list and message feed scroll independently.
+                    egui::Frame::new()
+                        .inner_margin(egui::Margin {
+                            right: PAGE_SIDE,
+                            ..egui::Margin::ZERO
+                        })
+                        .show(ui, |ui| self.chat_tab(ui));
+                    return;
+                }
                 // A scroll position of its own for each page (one shared by all would carry the
                 // Settings page's scroll over to Play).
                 egui::ScrollArea::vertical()
@@ -155,6 +165,7 @@ impl ArcticApp {
                                 Tab::Bedrock => self.bedrock_tab(ui),
                                 Tab::Skins => self.skins_tab(ui),
                                 Tab::Together => self.together_tab(ui),
+                                Tab::Chat => self.chat_tab(ui),
                                 Tab::Screenshots => self.screenshots_tab(ui),
                                 Tab::Stats => self.stats_tab(ui),
                                 Tab::Logs => self.logs_tab(ui),
@@ -189,18 +200,23 @@ impl ArcticApp {
         self.mod_malware_dialog(&ctx);
         self.world_confirm_dialog(&ctx);
         self.mod_clash_dialog(&ctx);
+        self.chat_viewer(&ctx);
         self.required_update_overlay(&ctx);
         if p.glass && !self.software_gl {
             crate::glass::note_panes(&ctx, &[p.card_fill, p.nav_fill]);
         }
-        self.friends_tick(now, self.tab == Tab::Together || self.tab == Tab::Accounts);
+        self.friends_tick(
+            now,
+            self.tab == Tab::Together || self.tab == Tab::Chat || self.tab == Tab::Accounts,
+        );
         self.arctic_tick(now, &ctx);
         self.skin_access_tick(&ctx);
-        self.chat_tick(now, self.tab == Tab::Together);
+        self.chat_tick(now, self.tab == Tab::Chat);
         if let Some(action) = self.toasts.show(&ctx, p) {
             match action {
                 ToastAction::ShowLogs(id) => self.show_run_log(id, now),
                 ToastAction::OpenFriends => self.set_tab(Tab::Together, now),
+                ToastAction::OpenChat { friend, name } => self.open_chat_tab(friend, name, now),
                 ToastAction::LinkAccount { into, other } => self.link_accounts(&into, &other),
                 ToastAction::SendCrash(id) => self.send_crash_report(id),
                 ToastAction::WhatsNew(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),

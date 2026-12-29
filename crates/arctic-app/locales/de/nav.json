@@ -18,6 +18,7 @@
   "nav.bug": "Fehler",
   "nav.cancel": "Abbrechen",
   "nav.change_icon": "Symbol ändern",
+  "nav.chat": "Chat",
   "nav.check_for_updates": "Nach Updates suchen",
   "nav.checking": "Wird geprüft…",
   "nav.checking_replies": "Suche nach Antworten…",
@@ -31,6 +32,7 @@
   "nav.crashes_are_explained_and_fixed_where_arctic": "Abstürze werden erklärt und, wo Arctic kann, behoben.",
   "nav.data_folder": "Datenordner: {root}",
   "nav.discord_name_or_email_if_you_want_an_answer": "Discord-Name oder E-Mail, falls du eine Antwort möchtest",
+  "nav.discover": "Entdecken",
   "nav.dismiss": "Ausblenden",
   "nav.download_official_build": "Von arcticlauncher.com herunterladen",
   "nav.downloading_update": "Update wird geladen… {format_bytes} / {format_bytes2}",
@@ -44,6 +46,7 @@
   "nav.instances": "Instanzen",
   "nav.interface_size": "Oberflächengröße",
   "nav.interface_size_auto": "Auto",
+  "nav.internal_test_build": "Interner Test-Build",
   "nav.isnt_a_folder": "{desktop} ist kein Ordner",
   "nav.it_goes_straight_to_the_arctic_team_nothing": "Es geht direkt an das Arctic-Team. Nichts wird gesendet, bis du auf Senden drückst.",
   "nav.join_the_discord": "Dem Discord beitreten",
@@ -157,7 +160,5 @@
   "nav.what_would_you_like_arctic_to_do": "Was soll Arctic können?",
   "nav.whats_new": "Neuigkeiten",
   "nav.your_text_is_still_here": "{e}. Dein Text ist noch da.",
-  "nav.youre_on_the_latest_version": "Du hast die neueste Version.",
-  "nav.internal_test_build": "Interner Test-Build",
-  "nav.discover": "Entdecken"
+  "nav.youre_on_the_latest_version": "Du hast die neueste Version."
 }

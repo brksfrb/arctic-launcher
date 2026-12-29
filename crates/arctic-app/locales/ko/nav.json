@@ -18,6 +18,7 @@
   "nav.bug": "버그",
   "nav.cancel": "취소",
   "nav.change_icon": "아이콘 변경",
+  "nav.chat": "채팅",
   "nav.check_for_updates": "업데이트 확인",
   "nav.checking": "확인 중…",
   "nav.checking_replies": "답변 확인 중…",
@@ -31,6 +32,7 @@
   "nav.crashes_are_explained_and_fixed_where_arctic": "충돌의 원인을 설명해 주고, Arctic이 고칠 수 있는 것은 고칩니다.",
   "nav.data_folder": "데이터 폴더: {root}",
   "nav.discord_name_or_email_if_you_want_an_answer": "답변을 원하면 Discord 이름이나 이메일",
+  "nav.discover": "둘러보기",
   "nav.dismiss": "닫기",
   "nav.download_official_build": "arcticlauncher.com에서 다운로드",
   "nav.downloading_update": "업데이트 다운로드 중… {format_bytes} / {format_bytes2}",
@@ -44,6 +46,7 @@
   "nav.instances": "인스턴스",
   "nav.interface_size": "인터페이스 크기",
   "nav.interface_size_auto": "자동",
+  "nav.internal_test_build": "내부 테스트 빌드",
   "nav.isnt_a_folder": "{desktop}은(는) 폴더가 아닙니다",
   "nav.it_goes_straight_to_the_arctic_team_nothing": "Arctic 팀에게 바로 전달됩니다. 보내기를 누르기 전에는 아무것도 전송되지 않습니다.",
   "nav.join_the_discord": "Discord 참여",
@@ -157,7 +160,5 @@
   "nav.what_would_you_like_arctic_to_do": "Arctic이 무엇을 해 주면 좋겠나요?",
   "nav.whats_new": "새로운 기능",
   "nav.your_text_is_still_here": "{e}. 작성한 글은 그대로 있습니다.",
-  "nav.youre_on_the_latest_version": "최신 버전입니다.",
-  "nav.internal_test_build": "내부 테스트 빌드",
-  "nav.discover": "둘러보기"
+  "nav.youre_on_the_latest_version": "최신 버전입니다."
 }

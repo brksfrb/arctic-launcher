@@ -501,8 +501,7 @@ impl ArcticApp {
                 self.friend_row(ui, friend);
             }
         });
-        self.chat_panel(ui);
-        self.chat_viewer(&ui.ctx().clone());
+
     }
 
     /// "Add a friend": its own card at the top of the page, with your own code to give out.
@@ -1036,13 +1035,15 @@ impl ArcticApp {
                 if widgets::icon_button(ui, p, Icon::Trash, t!("social.remove_friend")).clicked() {
                     act = Some(FriendAction::Remove(f.id.clone()));
                 }
-                let chat = if f.unread > 0 {
-                    tf!("social.chat", unread = f.unread)
+                let unread = self.unread_for_friend(f);
+                let chat = if unread > 0 {
+                    tf!("social.chat", unread = unread)
                 } else {
                     t!("social.chat_2").to_owned()
                 };
-                if widgets::button(ui, p, None, &chat, f.unread > 0).clicked() {
-                    self.open_chat(f.id.clone(), f.name.clone());
+                if widgets::button(ui, p, None, &chat, unread > 0).clicked() {
+                    let now = ui.input(|i| i.time);
+                    self.open_chat_tab(f.id.clone(), f.name.clone(), now);
                 }
                 if f.takes_invites
                     && let Some(to) = invite_to.clone()
@@ -1102,6 +1103,14 @@ impl ArcticApp {
             .map(InviteTo::Server)
     }
 
+    pub(crate) fn clear_friend_unread(&mut self, friend_id: &str) {
+        if let Some(Ok((_, overview))) = &mut self.friends.view
+            && let Some(friend) = overview.friends.iter_mut().find(|f| f.id == friend_id)
+        {
+            friend.unread = 0;
+        }
+    }
+
     pub(crate) fn friends_overview(&self) -> Option<&Overview> {
         if self
             .friends
@@ -1134,6 +1143,9 @@ impl ArcticApp {
                 self.settings.share_server_with_friends = share;
                 self.persist_settings();
             }
+        }
+        if result.is_ok() {
+            self.on_friends_synced_chat();
         }
         if let Ok((_, overview)) = &result {
             let fresh: Vec<_> = overview

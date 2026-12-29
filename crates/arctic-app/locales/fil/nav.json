@@ -18,6 +18,7 @@
   "nav.bug": "Bug",
   "nav.cancel": "Kanselahin",
   "nav.change_icon": "Palitan ang icon",
+  "nav.chat": "Chat",
   "nav.check_for_updates": "Maghanap ng mga Update",
   "nav.checking": "Sinusuri…",
   "nav.checking_replies": "Tinitingnan kung may mga sagot…",
@@ -31,6 +32,7 @@
   "nav.crashes_are_explained_and_fixed_where_arctic": "Ipinapaliwanag ang mga crash, at inaayos kung saan kaya ng Arctic.",
   "nav.data_folder": "Data folder: {root}",
   "nav.discord_name_or_email_if_you_want_an_answer": "Pangalan sa Discord o email, kung gusto mo ng sagot",
+  "nav.discover": "Tuklasin",
   "nav.dismiss": "Isara",
   "nav.download_official_build": "I-download ito mula sa arcticlauncher.com",
   "nav.downloading_update": "Dina-download ang update… {format_bytes} / {format_bytes2}",
@@ -44,6 +46,7 @@
   "nav.instances": "Mga Instance",
   "nav.interface_size": "Laki ng interface",
   "nav.interface_size_auto": "Auto",
+  "nav.internal_test_build": "Internal test build",
   "nav.isnt_a_folder": "Hindi folder ang {desktop}",
   "nav.it_goes_straight_to_the_arctic_team_nothing": "Diretso ito sa team ng Arctic. Walang ipinapadala hangga't hindi mo pinipindot ang Ipadala.",
   "nav.join_the_discord": "Sumali sa Discord",
@@ -157,7 +160,5 @@
   "nav.what_would_you_like_arctic_to_do": "Ano ang gusto mong gawin ng Arctic?",
   "nav.whats_new": "Mga bago",
   "nav.your_text_is_still_here": "{e}. Narito pa rin ang isinulat mo.",
-  "nav.youre_on_the_latest_version": "Nasa pinakabagong bersyon ka na.",
-  "nav.internal_test_build": "Internal test build",
-  "nav.discover": "Tuklasin"
+  "nav.youre_on_the_latest_version": "Nasa pinakabagong bersyon ka na."
 }
