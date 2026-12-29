@@ -3,6 +3,8 @@ package com.arcticlauncher.client.feature;
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Lang;
 import com.arcticlauncher.client.config.ClientConfig;
+import com.arcticlauncher.client.notice.Notices;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,6 +32,19 @@ public final class TotemPopCounter {
 	/** Clears all tracked pops immediately. */
 	public static void reset() {
 		POPS.clear();
+	}
+
+	/** Intercepts the local {@code /resettotemcounter} chat command. */
+	public static boolean intercept(String typed) {
+		if (typed == null) {
+			return false;
+		}
+		if ("/resettotemcounter".equals(typed.trim().toLowerCase(Locale.ROOT))) {
+			reset();
+			Notices.post(Lang.t("mods.totem_counter"), "Totem counter reset");
+			return true;
+		}
+		return false;
 	}
 
 	/** Current tracked pop count for {@code player}. */

@@ -60,4 +60,18 @@ class TotemPopCounterTest {
 		TotemPopCounter.syncWorld("other-world");
 		assertEquals(0, TotemPopCounter.count(me));
 	}
+
+	@Test
+	void interceptsResetTotemCounterCommand() {
+		UUID opp = UUID.randomUUID();
+		TotemPopCounter.onPop(opp, "Steve", false, cfg);
+		assertEquals(1, TotemPopCounter.count(opp));
+
+		assertFalse(TotemPopCounter.intercept("/help"));
+		assertFalse(TotemPopCounter.intercept("/resettotemcounter extra"));
+		assertEquals(1, TotemPopCounter.count(opp));
+
+		assertTrue(TotemPopCounter.intercept("  /ResetTotemCounter  "));
+		assertEquals(0, TotemPopCounter.count(opp));
+	}
 }

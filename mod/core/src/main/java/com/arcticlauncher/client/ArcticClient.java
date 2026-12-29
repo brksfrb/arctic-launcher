@@ -376,6 +376,9 @@ public final class ArcticClient {
 		if (com.arcticlauncher.client.feature.MusicCommands.intercept(typed, config, platform)) {
 			return true;
 		}
+		if (com.arcticlauncher.client.feature.TotemPopCounter.intercept(typed)) {
+			return true;
+		}
 		return com.arcticlauncher.client.feature.AutoReplies.intercept(typed, config.autoReply, config.autoReplies, platform);
 	}
 
