@@ -260,6 +260,11 @@ public final class Shares {
 		JsonObject o = el.getAsJsonObject();
 		CrosshairConfig c = new CrosshairConfig();
 		c.enabled = bool(o, "enabled", false);
+		c.dynamic = bool(o, "dynamic", false);
+		c.dynamicHideAir = bool(o, "dynamicHideAir", true);
+		c.dynamicToolIndicator = bool(o, "dynamicToolIndicator", true);
+		c.dynamicEntityBrackets = bool(o, "dynamicEntityBrackets", true);
+		c.dynamicRanged = bool(o, "dynamicRanged", true);
 		if (o.has("style")) {
 			String style = string(o.get("style"));
 			if (!Arrays.asList(CrosshairConfig.STYLES).contains(style)) {
@@ -270,8 +275,12 @@ public final class Shares {
 		c.size = integer(o, "size", 1, 12, 5);
 		c.gap = integer(o, "gap", 0, 8, 2);
 		c.thickness = integer(o, "thickness", 1, 4, 1);
-		c.color = integer(o, "color", Integer.MIN_VALUE, Integer.MAX_VALUE, 0xFFFFFFFF);
+		c.color = integer(o, "color", Integer.MIN_VALUE, Integer.MAX_VALUE, c.color);
 		c.outline = bool(o, "outline", true);
+		c.targetColors = bool(o, "targetColors", c.targetColors);
+		c.playerColor = integer(o, "playerColor", Integer.MIN_VALUE, Integer.MAX_VALUE, c.playerColor);
+		c.hostileColor = integer(o, "hostileColor", Integer.MIN_VALUE, Integer.MAX_VALUE, c.hostileColor);
+		c.passiveColor = integer(o, "passiveColor", Integer.MIN_VALUE, Integer.MAX_VALUE, c.passiveColor);
 		return c;
 	}
 

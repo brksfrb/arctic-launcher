@@ -6,6 +6,11 @@ import com.arcticlauncher.legacy.LegacyHooks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.hud.InGameHud;
+//#if MC >= 1.9
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import org.spongepowered.asm.mixin.injection.Constant;
+import org.spongepowered.asm.mixin.injection.ModifyConstant;
+//#endif
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -75,10 +80,23 @@ abstract class InGameHudMixin {
 			ci.cancel();
 		}
 	}
+
+	@WrapWithCondition(method = "method_12164", at = @At(value = "INVOKE", ordinal = 0,
+			target = "Lnet/minecraft/client/gui/hud/InGameHud;drawTexture(IIIIII)V"))
+	private boolean arctic$sprite(InGameHud hud, int x, int y, int u, int v, int width, int height) {
+		return !LegacyHooks.replaceDynamicCrosshair();
+	}
+
+	// Two 16s for the sprite dimensions, then the cooldown's vertical offset.
+	@ModifyConstant(method = "method_12164", constant = @Constant(intValue = 16, ordinal = 2))
+	private int arctic$cooldown(int offset) {
+		return offset + LegacyHooks.cooldownShift();
+	}
 	//#elif MC >= 1.8
+	// GuiIngameForge also calls this inherited predicate after its overlay pre-event.
 	@Inject(method = "showCrosshair", at = @At("RETURN"), cancellable = true)
 	private void arctic$crosshair(CallbackInfoReturnable<Boolean> cir) {
-		if (cir.getReturnValue() && LegacyHooks.ownCrosshair()) {
+		if (cir.getReturnValue() && (LegacyHooks.ownCrosshair() || LegacyHooks.replaceDynamicCrosshair())) {
 			cir.setReturnValue(false);
 		}
 	}

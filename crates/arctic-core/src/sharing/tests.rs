@@ -108,7 +108,8 @@ fn hud_is_rebuilt_with_safe_values() {
 #[test]
 fn crosshair_and_keys_are_checked() {
     let ok = json!({"arctic_share": 1, "kind": "client", "data": {
-        "crosshair": {"enabled": true, "style": "dot", "size": 3, "color": -1},
+        "crosshair": {"enabled": true, "dynamic": true, "style": "dot", "size": 3, "color": -1,
+            "targetColors": true, "playerColor": -2, "hostileColor": -3, "passiveColor": -4},
         "zoomKey": "key.keyboard.z",
         "style": "aurora"
     }});
@@ -116,7 +117,33 @@ fn crosshair_and_keys_are_checked() {
         panic!()
     };
     assert_eq!(part.values["crosshair"]["gap"], 2);
+    assert_eq!(part.values["crosshair"]["dynamic"], true);
+    for key in [
+        "targetColors",
+        "playerColor",
+        "hostileColor",
+        "passiveColor",
+    ] {
+        assert_eq!(part.values["crosshair"][key], ok["data"]["crosshair"][key]);
+    }
+    let old = ClientPart::check(Part::Crosshair, &json!({"crosshair": {}})).unwrap();
+    assert_eq!(old.values["crosshair"]["targetColors"], false);
+    assert_eq!(
+        old.values["crosshair"]["playerColor"],
+        0xFFF87171_u32 as i32
+    );
+    assert_eq!(
+        old.values["crosshair"]["hostileColor"],
+        0xFFFB923C_u32 as i32
+    );
+    assert_eq!(
+        old.values["crosshair"]["passiveColor"],
+        0xFF86EFAC_u32 as i32
+    );
     for bad in [
+        json!({"crosshair": {"dynamic": 1}}),
+        json!({"crosshair": {"targetColors": 1}}),
+        json!({"crosshair": {"hostileColor": 2147483648_i64}}),
         json!({"crosshair": {"size": 99}}),
         json!({"crosshair": {"style": "skull"}}),
         json!({"zoomKey": "rm -rf"}),

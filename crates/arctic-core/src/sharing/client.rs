@@ -269,14 +269,26 @@ fn check_crosshair(v: &Value) -> Option<Value> {
         None => Some(default),
         Some(x) => x.as_bool(),
     };
+    // CrosshairConfig stores ARGB bits in signed Java ints.
+    let color =
+        |k: &str, default: u32| num(k, i32::MIN.into(), i32::MAX.into(), (default as i32).into());
     Some(serde_json::json!({
         "enabled": flag("enabled", false)?,
+        "dynamic": flag("dynamic", false)?,
+        "dynamicHideAir": flag("dynamicHideAir", true)?,
+        "dynamicToolIndicator": flag("dynamicToolIndicator", true)?,
+        "dynamicEntityBrackets": flag("dynamicEntityBrackets", true)?,
+        "dynamicRanged": flag("dynamicRanged", true)?,
         "style": style,
         "size": num("size", 1, 12, 5)?,
         "gap": num("gap", 0, 8, 2)?,
         "thickness": num("thickness", 1, 4, 1)?,
-        "color": num("color", i64::from(i32::MIN), i64::from(i32::MAX), -1)?,
+        "color": color("color", 0xFFFFFFFF)?,
         "outline": flag("outline", true)?,
+        "targetColors": flag("targetColors", false)?,
+        "playerColor": color("playerColor", 0xFFF87171)?,
+        "hostileColor": color("hostileColor", 0xFFFB923C)?,
+        "passiveColor": color("passiveColor", 0xFF86EFAC)?,
     }))
 }
 
