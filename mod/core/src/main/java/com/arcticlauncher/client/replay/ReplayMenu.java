@@ -63,15 +63,16 @@ public final class ReplayMenu extends Page {
 			return;
 		}
 		pw = Math.min(MAX_W, width - 20);
-		ph = PAD + 12 + 14 + ROW * 2 + GAP + PAD;
+		ph = PAD + 12 + 14 + ROW * 3 + GAP * 2 + PAD;
 		px = (width - pw) / 2;
 		py = height - ph - 10;
 		int tx0 = px + PAD;
 		int tx1 = px + pw - PAD;
-		add(new Timeline()).bounds(tx0, py + PAD + 12, tx1 - tx0, 14);
+		int availW = tx1 - tx0;
+		add(new Timeline()).bounds(tx0, py + PAD + 12, availW, 14);
 
 		int y = py + PAD + 12 + 14 + 2;
-		Row row = new Row(tx0, y, tx1 - tx0);
+		Row row = new Row(tx0, y, availW);
 		row.add("−5s", 30, () -> v.jump(-ReplayViewer.SHORT_JUMP));
 		row.add(v.paused() ? Lang.t("replay.play") : Lang.t("replay.pause"), 44, () -> {
 			v.togglePause();
@@ -88,38 +89,43 @@ public final class ReplayMenu extends Page {
 			choosingPlayer = !choosingPlayer;
 			rebuild();
 		}).selected(v.mode() == ReplayViewer.Mode.FOLLOW || choosingPlayer);
+		row.finish();
 
 		y += ROW + GAP;
-		row = new Row(tx0, y, tx1 - tx0);
+		row = new Row(tx0, y, availW);
 		row.add("<", 18, () -> v.jumpKeyframe(-1)).enabled(!v.keyframes().isEmpty());
-		row.add(Lang.t("replay.keyframe"), 52, () -> {
+		row.add(Lang.t("replay.keyframe"), 54, () -> {
 			v.addKeyframe();
 			rebuild();
 		});
 		row.add(">", 18, () -> v.jumpKeyframe(1)).enabled(!v.keyframes().isEmpty());
 		String interpKey = Keyframe.HOLD.equals(v.keyframeInterp()) ? "replay.interp_hold"
 				: Keyframe.LINEAR.equals(v.keyframeInterp()) ? "replay.interp_linear" : "replay.interp_smooth";
-		row.add(Lang.t(interpKey), 44, () -> {
+		row.add(Lang.t(interpKey), 46, () -> {
 			v.cycleKeyframeInterp();
 			rebuild();
 		});
-		row.add(Lang.t("replay.remove"), 44, () -> {
+		row.add(Lang.t("replay.remove"), 46, () -> {
 			v.removeKeyframe();
 			rebuild();
 		}).enabled(!v.keyframes().isEmpty());
-		row.add(Lang.t("replay.play_path"), 52, () -> {
+		row.add(Lang.t("replay.play_path"), 56, () -> {
 			v.playPath();
 			close();
 		}).enabled(v.canPlayPath());
-		row.gap();
-		row.add(Lang.t("replay.export_path"), 66, () -> exportPath()).enabled(v.canPlayPath());
-		row.add(Lang.t("replay.export_clip"), 62, () -> exportClip()).enabled(!v.moments().isEmpty() || v.duration() > 0);
-		row.gap();
-		row.add(Lang.t("replay.options"), 46, () -> ArcticClient.platform().action(com.arcticlauncher.client.MenuAction.OPTIONS));
-		row.add(Lang.t("replay.leave_2"), 44, () -> {
+		row.finish();
+
+		y += ROW + GAP;
+		row = new Row(tx0, y, availW);
+		row.add(Lang.t("replay.export_path"), 68, () -> exportPath()).enabled(v.canPlayPath());
+		row.add(Lang.t("replay.export_clip"), 64, () -> exportClip()).enabled(!v.moments().isEmpty() || v.duration() > 0);
+		row.spacer();
+		row.add(Lang.t("replay.options"), 48, () -> ArcticClient.platform().action(com.arcticlauncher.client.MenuAction.OPTIONS));
+		row.add(Lang.t("replay.leave_2"), 46, () -> {
 			close();
 			Replays.stopWatching();
 		});
+		row.finish();
 
 		if (choosingPlayer) {
 			buildPlayers(v);
@@ -313,25 +319,71 @@ public final class ReplayMenu extends Page {
 		}
 	}
 
-	/** Buttons laid out left to right. */
+	/** Buttons laid out left to right, auto-shrinking proportionally if the panel is narrow. */
 	private final class Row {
-		private int x;
+		private final int x0;
 		private final int y;
+		private final int maxW;
+		private final java.util.ArrayList<Object[]> items = new java.util.ArrayList<>();
 
 		Row(int x, int y, int w) {
-			this.x = x;
+			this.x0 = x;
 			this.y = y;
+			this.maxW = w;
 		}
 
 		Button add(String label, int w, Runnable action) {
 			Button b = ReplayMenu.this.add(new Button(label, action));
-			b.bounds(x, y, w, ROW);
-			x += w + GAP;
+			items.add(new Object[] { b, w });
 			return b;
 		}
 
 		void gap() {
-			x += GAP * 3;
+			items.add(new Object[] { null, GAP * 2 });
+		}
+
+		/** Flexible spacer that pushes trailing buttons (Options, Leave) to the right edge. */
+		void spacer() {
+			items.add(new Object[] { "spacer", 0 });
+		}
+
+		void finish() {
+			int btnSum = 0;
+			int fixedGap = 0;
+			int btnCount = 0;
+			boolean hasSpacer = false;
+			for (Object[] it : items) {
+				if (it[0] instanceof Button) {
+					btnSum += (Integer) it[1];
+					btnCount++;
+				} else if ("spacer".equals(it[0])) {
+					hasSpacer = true;
+				} else {
+					fixedGap += (Integer) it[1];
+				}
+			}
+			int betweenGaps = Math.max(0, btnCount - 1) * GAP;
+			int totalNeeded = btnSum + fixedGap + betweenGaps;
+			double scale = totalNeeded > maxW && btnSum > 0
+					? Math.max(0.45, (double) (maxW - betweenGaps - Math.min(fixedGap, 8)) / btnSum)
+					: 1.0;
+			int extra = hasSpacer && totalNeeded < maxW ? maxW - totalNeeded : 0;
+			int x = x0;
+			for (Object[] it : items) {
+				if (it[0] instanceof Button) {
+					Button b = (Button) it[0];
+					int bw = Math.max(14, (int) Math.round((Integer) it[1] * scale));
+					if (x + bw > x0 + maxW) {
+						bw = Math.max(14, x0 + maxW - x);
+					}
+					b.bounds(x, y, bw, ROW);
+					x += bw + GAP;
+				} else if ("spacer".equals(it[0])) {
+					x += extra;
+				} else {
+					x += scale < 1.0 ? GAP : (Integer) it[1];
+				}
+			}
 		}
 	}
 
