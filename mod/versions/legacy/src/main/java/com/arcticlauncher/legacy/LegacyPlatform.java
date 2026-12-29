@@ -1081,6 +1081,9 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public Aim crosshairAim() {
+		//#if MC < 1.8
+		return Aim.NORMAL;
+		//#else
 		MinecraftClient mc = mc();
 		ClientPlayerEntity p = mc.player;
 		BlockHitResult hit = mc.result;
@@ -1120,6 +1123,7 @@ public final class LegacyPlatform implements Platform {
 				&& (!present(stack) || stack.getMiningSpeedMultiplier(block) > 1 || stack.isEffectiveOn(block));
 		//#endif
 		return effective ? Aim.HARVEST : Aim.WRONG_TOOL;
+		//#endif
 	}
 
 	private static Aim rangedAim(ClientPlayerEntity p) {
