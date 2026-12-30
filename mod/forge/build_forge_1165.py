@@ -22,9 +22,11 @@ DIST = MOD / "dist"
 MC = "1.16.5"
 GRADLE_CACHE = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")) / "caches"
 
-MCP_CONFIG_URL = (
+MCP_CONFIG_URLS = (
     "https://maven.minecraftforge.net/de/oceanlabs/mcp/mcp_config/"
-    "1.16.5-20210115.111550/mcp_config-1.16.5-20210115.111550.zip"
+    "1.16.5-20210115.111550/mcp_config-1.16.5-20210115.111550.zip",
+    "https://maven.creeperhost.net/de/oceanlabs/mcp/mcp_config/"
+    "1.16.5-20210115.111550/mcp_config-1.16.5-20210115.111550.zip",
 )
 TINY_REMAPPER_URL = "https://maven.fabricmc.net/net/fabricmc/tiny-remapper/0.10.4/tiny-remapper-0.10.4-fat.jar"
 MIXINEXTRAS_URL = "https://repo.maven.apache.org/maven2/io/github/llamalad7/mixinextras-common/0.3.5/mixinextras-common-0.3.5.jar"
@@ -67,17 +69,25 @@ description='''Arctic Launcher's client: menus, HUD widgets, friends and more.''
 
 
 def download(url, dest: Path):
+    urls = url if isinstance(url, (tuple, list)) else (url,)
     if dest.exists():
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
     print(f"downloading {dest.name}", flush=True)
-    req = urllib.request.Request(url, headers={"User-Agent": "arctic-launcher-build"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        data = r.read()
-    tmp = dest.with_name(dest.name + ".part")
-    tmp.write_bytes(data)
-    tmp.replace(dest)
-    return dest
+    last_error = None
+    for candidate in urls:
+        try:
+            req = urllib.request.Request(candidate, headers={"User-Agent": "arctic-launcher-build"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                data = r.read()
+            tmp = dest.with_name(dest.name + ".part")
+            tmp.write_bytes(data)
+            tmp.replace(dest)
+            return dest
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            last_error = e
+            print(f"  {candidate} failed ({e})", flush=True)
+    raise last_error
 
 
 def run(cmd, **kwargs):
@@ -175,7 +185,7 @@ def compile_java(sources, out: Path, cp):
 
 def build():
     CACHE.mkdir(parents=True, exist_ok=True)
-    mcp_zip = download(MCP_CONFIG_URL, CACHE / "mcp_config-1.16.5.zip")
+    mcp_zip = download(MCP_CONFIG_URLS, CACHE / "mcp_config-1.16.5.zip")
     remapper_jar = CACHE_SHARED / "tiny-remapper.jar"
     if not remapper_jar.exists():
         remapper_jar = download(TINY_REMAPPER_URL, CACHE / "tiny-remapper.jar")

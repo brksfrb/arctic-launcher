@@ -442,8 +442,8 @@ jobs:
         run: python3 mod/tools/probe.py ${{ matrix.version }} $PROBE
       - *save-target-cache
 
-  # Forge 1.8.9 is the same sources remapped to Forge's names, with its own bytecode: a mixin that fits
-  # Legacy Fabric's vanilla classes can fail there at startup. Build the jar and check its hooks here.
+  # Forge 1.8.9 and 1.16.5 are the same sources remapped to Forge's names, with their own bytecode: a mixin
+  # that fits Fabric/vanilla classes can fail there at startup. Build the jars and check their hooks here.
   forge:
     needs: gradle-warm
     if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') && (!cancelled() && inputs.only == '') }}
@@ -467,14 +467,23 @@ jobs:
         with:
           path: mod/build/forge-cache
           key: forge-downloads-${{ hashFiles('mod/forge/build_forge.py') }}
+      - uses: actions/cache@v4
+        with:
+          path: mod/build/forge-cache-1165
+          key: forge-1165-downloads-${{ hashFiles('mod/forge/build_forge_1165.py', 'mod/forge/check_forge_1165.py') }}
       - run: chmod +x mod/gradlew
       # The 1.8.9 build primes Gradle's cache (game jar, Yarn) that the Forge build remaps against.
-      - run: python3 mod/build.py 1.8.9 forge-1.8.9 --jobs 1
-      - run: python3 mod/check.py forge-1.8.9
+      - run: python3 mod/build.py 1.8.9 forge-1.8.9 forge-1.16.5 --jobs 1
+      - run: python3 mod/check.py forge-1.8.9 forge-1.16.5
       - uses: actions/upload-artifact@v4
         with:
           name: arctic-forge-1.8.9
           path: mod/dist/arctic-forge-1.8.9.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arctic-forge-1.16.5
+          path: mod/dist/arctic-forge-1.16.5.jar
           if-no-files-found: error
       - *save-target-cache
 
