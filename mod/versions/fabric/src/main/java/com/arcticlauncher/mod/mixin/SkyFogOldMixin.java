@@ -99,7 +99,10 @@ abstract class SkyFogOldMixin {
 	//#if MC >= 1.17
 	@WrapOperation(method = "setupFog", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;setShaderFogStart(F)V"), require = 1)
 	//#elif MC >= 1.15
-	@WrapOperation(method = "setupFog", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;fogStart(F)V"), require = 1)
+	// Forge 1.16.5 moves fogStart/fogEnd into a new setupFog overload. Keep both the
+	// Mojang/Forge name and Fabric's Intermediary name (method_3211 on 1.15-1.16.5):
+	// a regex selector is not always rewritten by the refmap.
+	@WrapOperation(method = "/setupFog|method_3211/", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;fogStart(F)V"), require = 1)
 	//#elif MC >= 1.14
 	@WrapOperation(method = "setupFog", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/GlStateManager;fogStart(F)V"), require = 1)
 	//#else
@@ -113,7 +116,7 @@ abstract class SkyFogOldMixin {
 	//#if MC >= 1.17
 	@WrapOperation(method = "setupFog", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;setShaderFogEnd(F)V"), require = 1)
 	//#elif MC >= 1.15
-	@WrapOperation(method = "setupFog", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;fogEnd(F)V"), require = 1)
+	@WrapOperation(method = "/setupFog|method_3211/", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;fogEnd(F)V"), require = 1)
 	//#elif MC >= 1.14
 	@WrapOperation(method = "setupFog", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/GlStateManager;fogEnd(F)V"), require = 1)
 	//#else

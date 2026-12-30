@@ -22,9 +22,11 @@ DIST = MOD / "dist"
 MC = "1.16.5"
 GRADLE_CACHE = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")) / "caches"
 
-MCP_CONFIG_URL = (
+MCP_CONFIG_URLS = (
     "https://maven.minecraftforge.net/de/oceanlabs/mcp/mcp_config/"
-    "1.16.5-20210115.111550/mcp_config-1.16.5-20210115.111550.zip"
+    "1.16.5-20210115.111550/mcp_config-1.16.5-20210115.111550.zip",
+    "https://maven.creeperhost.net/de/oceanlabs/mcp/mcp_config/"
+    "1.16.5-20210115.111550/mcp_config-1.16.5-20210115.111550.zip",
 )
 TINY_REMAPPER_URL = "https://maven.fabricmc.net/net/fabricmc/tiny-remapper/0.10.4/tiny-remapper-0.10.4-fat.jar"
 MIXINEXTRAS_URL = "https://repo.maven.apache.org/maven2/io/github/llamalad7/mixinextras-common/0.3.5/mixinextras-common-0.3.5.jar"
@@ -67,17 +69,25 @@ description='''Arctic Launcher's client: menus, HUD widgets, friends and more.''
 
 
 def download(url, dest: Path):
+    urls = url if isinstance(url, (tuple, list)) else (url,)
     if dest.exists():
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
     print(f"downloading {dest.name}", flush=True)
-    req = urllib.request.Request(url, headers={"User-Agent": "arctic-launcher-build"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        data = r.read()
-    tmp = dest.with_name(dest.name + ".part")
-    tmp.write_bytes(data)
-    tmp.replace(dest)
-    return dest
+    last_error = None
+    for candidate in urls:
+        try:
+            req = urllib.request.Request(candidate, headers={"User-Agent": "arctic-launcher-build"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                data = r.read()
+            tmp = dest.with_name(dest.name + ".part")
+            tmp.write_bytes(data)
+            tmp.replace(dest)
+            return dest
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            last_error = e
+            print(f"  {candidate} failed ({e})", flush=True)
+    raise last_error
 
 
 def run(cmd, **kwargs):
@@ -175,7 +185,7 @@ def compile_java(sources, out: Path, cp):
 
 def build():
     CACHE.mkdir(parents=True, exist_ok=True)
-    mcp_zip = download(MCP_CONFIG_URL, CACHE / "mcp_config-1.16.5.zip")
+    mcp_zip = download(MCP_CONFIG_URLS, CACHE / "mcp_config-1.16.5.zip")
     remapper_jar = CACHE_SHARED / "tiny-remapper.jar"
     if not remapper_jar.exists():
         remapper_jar = download(TINY_REMAPPER_URL, CACHE / "tiny-remapper.jar")
@@ -202,7 +212,7 @@ def build():
 
     # 3. Remap dev jar (named -> srg, including Mixin annotations!)
     tool_classes = CACHE / "remap-classes"
-    compile_java([HERE / "tool" / "Remap.java"], tool_classes, [remapper_jar])
+    compile_java([HERE / "tool" / "Remap.java", HERE / "tool" / "PatchSkyFog1165.java"], tool_classes, [remapper_jar])
     named_mc = first(f"fabric-loom/minecraftMaven/net/minecraft/minecraft-merged/{MC}-loom.mappings.1_16_5.*/*.jar")
     sep = ";" if sys.platform == "win32" else ":"
     remapped = CACHE / "arctic-srg-1.16.5.jar"
@@ -241,6 +251,7 @@ def build():
             for info in src.infolist():
                 if info.filename.startswith(("com/llamalad7/", "LICENSE")):
                     add(info.filename, src.read(info))
+    run(["java", "-cp", sep.join([str(remapper_jar), str(tool_classes)]), "PatchSkyFog1165", str(out)])
     print(f"wrote {out} ({out.stat().st_size // 1024} KiB)", flush=True)
 
 

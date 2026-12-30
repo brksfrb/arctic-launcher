@@ -18,7 +18,9 @@ import net.minecraft.world.item.enchantment.Enchantment;
 @Mixin(ItemStack.class)
 abstract class EnchantTooltipNbtMixin {
 	//#if MC >= 1.14
-	private static final String TOOLTIP = "method_17869";
+	// Named/intermediary keep method_17869. Forge 1.16.5 recompiles ItemStack, so the
+	// same enchantment-tooltip lambda is lambda$appendEnchantmentNames$N there.
+	private static final String TOOLTIP = "/method_17869|lambda\\$appendEnchantmentNames\\$\\d+/";
 	//#else
 	private static final String TOOLTIP = "getTooltipLines";
 	//#endif

@@ -1,7 +1,7 @@
 """Check the Arctic Client for every target in targets.json without starting the game.
 
 Usage (from anywhere, JDK 25 on JAVA_HOME):  python mod/check.py [version ...] [--offline]
-(forge-1.8.9 is a version too: the Forge jar is built and its mixin hooks checked, forge/check_forge.py.)
+(forge-1.8.9 and forge-1.16.5 are versions too: each Forge jar is built and its mixin hooks checked.)
 
 For each target: compile it (with its preprocessed sources and expanded
 mixin config) and check every mixin hook against that version's game jar
@@ -23,8 +23,9 @@ OFFLINE = os.environ.get("ARCTIC_GRADLE_FLAGS", "").split()
 GRADLEW = MOD / ("gradlew.bat" if sys.platform == "win32" else "gradlew")
 MIXCHECK = MOD / "versions" / "fabric" / "mixcheck.py"
 LEGACY_MIXCHECK = MOD / "versions" / "legacy" / "mixcheck.py"
-# The Forge flavour of 1.8.9 is a target of its own (not in targets.json): same sources, remapped to Forge's names.
+# The Forge flavours are targets of their own (not in targets.json): same sources, remapped to Forge's names.
 FORGE = "forge-1.8.9"
+FORGE_1165 = "forge-1.16.5"
 
 
 DEPENDENCY_ERROR = re.compile(
@@ -103,17 +104,29 @@ def check_forge():
     return None
 
 
+def check_forge_1165():
+    """Build the Forge 1.16.5 jar and check its mixin hooks against Forge 36.2.34 bytecode."""
+    print(f"== {FORGE_1165}", flush=True)
+    if subprocess.run([sys.executable, str(MOD / "forge" / "build_forge_1165.py"), *OFFLINE], cwd=MOD).returncode != 0:
+        return f"{FORGE_1165}: does not build"
+    if subprocess.run([sys.executable, str(MOD / "forge" / "check_forge_1165.py")]).returncode != 0:
+        return f"{FORGE_1165}: mixin problems"
+    return None
+
+
 def main():
     targets = json.loads((MOD / "targets.json").read_text(encoding="utf-8"))
     if "--offline" in sys.argv:
         OFFLINE.append("--offline")
     wanted = {a for a in sys.argv[1:] if a != "--offline"}
-    unknown = wanted - {t["build"] for t in targets} - {FORGE}
+    unknown = wanted - {t["build"] for t in targets} - {FORGE, FORGE_1165}
     if unknown:
         sys.exit(f"not in targets.json: {', '.join(sorted(unknown))}")
     failures = [f for f in (check(t) for t in targets if not wanted or t["build"] in wanted) if f]
     if not wanted or FORGE in wanted:
         failures += [f for f in [check_forge()] if f]
+    if not wanted or FORGE_1165 in wanted:
+        failures += [f for f in [check_forge_1165()] if f]
     for failure in failures:
         print(f"FAILED {failure}")
     print("all targets OK" if not failures else f"{len(failures)} target(s) failed")

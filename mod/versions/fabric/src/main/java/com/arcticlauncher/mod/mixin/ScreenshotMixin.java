@@ -22,7 +22,9 @@ abstract class ScreenshotMixin {
 	//#elif MC >= 1.21.5
 	@WrapOperation(method = "method_22691", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/NativeImage;writeToFile(Ljava/io/File;)V"))
 	//#elif MC >= 1.14
-	@WrapOperation(method = "method_1661", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/NativeImage;writeToFile(Ljava/io/File;)V"))
+	// Named/intermediary keep method_1661. Forge 1.16.5 recompiles ScreenShotHelper, so
+	// the I/O worker lambda is lambda$_grab$N with extra Forge event arguments.
+	@WrapOperation(method = "/method_1661|lambda\\$_grab\\$\\d+/", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/NativeImage;writeToFile(Ljava/io/File;)V"))
 	//#else
 	@WrapOperation(method = "lambda$grab$1", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/NativeImage;writeToFile(Ljava/io/File;)V"))
 	//#endif
