@@ -212,7 +212,7 @@ def build():
 
     # 3. Remap dev jar (named -> srg, including Mixin annotations!)
     tool_classes = CACHE / "remap-classes"
-    compile_java([HERE / "tool" / "Remap.java"], tool_classes, [remapper_jar])
+    compile_java([HERE / "tool" / "Remap.java", HERE / "tool" / "PatchSkyFog1165.java"], tool_classes, [remapper_jar])
     named_mc = first(f"fabric-loom/minecraftMaven/net/minecraft/minecraft-merged/{MC}-loom.mappings.1_16_5.*/*.jar")
     sep = ";" if sys.platform == "win32" else ":"
     remapped = CACHE / "arctic-srg-1.16.5.jar"
@@ -251,6 +251,7 @@ def build():
             for info in src.infolist():
                 if info.filename.startswith(("com/llamalad7/", "LICENSE")):
                     add(info.filename, src.read(info))
+    run(["java", "-cp", sep.join([str(remapper_jar), str(tool_classes)]), "PatchSkyFog1165", str(out)])
     print(f"wrote {out} ({out.stat().st_size // 1024} KiB)", flush=True)
 
 
