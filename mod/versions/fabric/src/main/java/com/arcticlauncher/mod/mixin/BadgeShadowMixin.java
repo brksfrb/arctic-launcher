@@ -23,8 +23,9 @@ abstract class BadgeShadowMixin {
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/font/FontSet;getGlyph(I)Lnet/minecraft/client/gui/font/glyphs/BakedGlyph;"))
 	private BakedGlyph arctic$omitShadow(BakedGlyph quad, int index, Style style, int codepoint) {
 		if (dropShadow) {
-			int slot = BadgeTexture.slot(codepoint, style.getFont());
-			if (slot >= 0) return ARCTIC_EMPTY;
+			if (BadgeTexture.slot(codepoint, style.getFont()) >= 0 || BadgeTexture.shineSlot(codepoint, style.getFont()) >= 0) {
+				return ARCTIC_EMPTY;
+			}
 		}
 		return quad;
 	}

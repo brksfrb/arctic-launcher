@@ -66,7 +66,7 @@ final class ModCatalog {
 		group(Category.INVENTORY, "slotlocks", "invsearch", "invsort", "pickupfeed", "shulkerpeek", "hotbarscroll", "fuelinfo");
 		group(Category.MOVEMENT, "zoom", "freelook", "boatrotation", "snaplook", "sprint", "sneak", "portalscreens", "controller");
 		group(Category.TOOLS, "quickplay", "waypoints", "screenshots", "panorama", "replays", "death", "leave", "reconnect");
-		group(Category.PLAYERS, "pingtags", "badgetags", "ownnametag", "ofcapes", "tabping", "tabglow", "tiers");
+		group(Category.PLAYERS, "pingtags", "badgetags", "nametags", "ownnametag", "ofcapes", "tabping", "tabglow", "tiers");
 		widgets("mods.hud_group.performance", "fps", "ping", "tps", "frametime", "lows", "cpu", "syscpu", "sysram", "alloc", "gpu", "vram", "memory",
 				"entities");
 		widgets("mods.hud_group.pvp", "cps", "keystrokes", "armor", "effects", "arrows", "items", "held", "pearl", "blocking", "falldamage", "target");
@@ -516,9 +516,16 @@ final class ModCatalog {
 				.toggle(() -> c.badgeNametags, on -> c.badgeNametags = on)
 				.settings((host, f) -> {
 					f.badgeStyles();
+					f.button(Lang.t("mods.customize_nametag"), () -> ArcticClient.platform().openPage(Menus.page("nametags", host.page())));
 					f.choice(Lang.t("mods.show_in"), Lang.all(com.arcticlauncher.client.feature.Badge.WHERE), () -> c.badgeWhere, i -> c.badgeWhere = i);
 					f.toggle(Lang.t("mods.only_on_others"), Lang.t("mods.no_badge_on_your_own_name"), () -> c.badgeOthersOnly, on -> c.badgeOthersOnly = on);
+					f.toggle(Lang.t("mods.show_custom_nametags"), Lang.t("mods.show_custom_nametags_hint"), () -> c.customNametags, on -> c.customNametags = on);
+					f.toggle(Lang.t("mods.show_nametag_animations"), Lang.t("mods.show_nametag_animations_hint"), () -> c.customNametagAnimations, on -> c.customNametagAnimations = on);
+					f.toggle(Lang.t("mods.keep_team_nametag_colors"), Lang.t("mods.keep_team_nametag_colors_hint"), () -> c.keepTeamNametagColors, on -> c.keepTeamNametagColors = on);
 				}));
+		out.add(new Mod("nametags", Lang.t("mods.custom_nametag"), Lang.t("mods.custom_nametag_hint"), "badgetags", Category.SOCIAL,
+				"nametag color gradient rainbow shine pulse wave badge animation")
+				.page(NametagTab::new));
 		out.add(new Mod("ownnametag", Lang.t("mods.own_name_tag"), Lang.t("mods.see_your_own_name_tag_above_your_head_in"), "ownnametag", Category.SOCIAL,
 				"nametag tag above head self own name third person")
 				.toggle(() -> c.ownNametag, on -> c.ownNametag = on));

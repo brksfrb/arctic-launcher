@@ -1,6 +1,7 @@
 package com.arcticlauncher.client.looks;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import java.util.ArrayList;
@@ -29,9 +30,16 @@ public final class LookEdit {
 	private final String capeShown;
 	/** Null: the worn cosmetics stay. */
 	private final List<String> cosmetics;
+	private final boolean setsNametag;
+	private final NametagStyle nametag;
 
 	private LookEdit(boolean setsSkin, String skinHash, byte[] skinPng, boolean slim, boolean setsCape, String capePreset, String capeHash,
 			String capeShown, List<String> cosmetics) {
+		this(setsSkin, skinHash, skinPng, slim, setsCape, capePreset, capeHash, capeShown, cosmetics, false, null);
+	}
+
+	private LookEdit(boolean setsSkin, String skinHash, byte[] skinPng, boolean slim, boolean setsCape, String capePreset, String capeHash,
+			String capeShown, List<String> cosmetics, boolean setsNametag, NametagStyle nametag) {
 		this.setsSkin = setsSkin;
 		this.skinHash = skinHash;
 		this.skinPng = skinPng;
@@ -41,6 +49,8 @@ public final class LookEdit {
 		this.capeHash = capeHash;
 		this.capeShown = capeShown;
 		this.cosmetics = cosmetics;
+		this.setsNametag = setsNametag;
+		this.nametag = nametag == null ? NametagStyle.DEFAULT : nametag;
 	}
 
 	/** Wear a skin the server already has, with classic or slim arms. */
@@ -77,14 +87,21 @@ public final class LookEdit {
 		return new LookEdit(false, null, null, false, false, null, null, null, Collections.unmodifiableList(new ArrayList<String>(ids)));
 	}
 
+	/** Set or reset the custom nametag style (`null` or default resets via `"nametag": null`). */
+	public static LookEdit nametag(NametagStyle style) {
+		return new LookEdit(false, null, null, false, false, null, null, null, null, true, style);
+	}
+
 	/** This change and then {@code later}: where both set the same part, the later one counts. */
 	public LookEdit then(LookEdit later) {
 		boolean skinLater = later.setsSkin;
 		boolean capeLater = later.setsCape;
+		boolean nametagLater = later.setsNametag;
 		return new LookEdit(setsSkin || later.setsSkin, skinLater ? later.skinHash : skinHash, skinLater ? later.skinPng : skinPng,
 				skinLater ? later.slim : slim, setsCape || later.setsCape, capeLater ? later.capePreset : capePreset,
 				capeLater ? later.capeHash : capeHash, capeLater ? later.capeShown : capeShown,
-				later.cosmetics != null ? later.cosmetics : cosmetics);
+				later.cosmetics != null ? later.cosmetics : cosmetics,
+				setsNametag || later.setsNametag, nametagLater ? later.nametag : nametag);
 	}
 
 	public boolean setsSkin() {
@@ -100,14 +117,19 @@ public final class LookEdit {
 		return skinPng;
 	}
 
+	public boolean setsNametag() {
+		return setsNametag;
+	}
+
 	/** The look once this is saved, from the look before it ({@code null}: nothing published yet). */
 	public Look applyTo(Look before, long now) {
 		String skin = setsSkin ? skinHash : before == null ? null : before.skin;
 		boolean slimArms = setsSkin ? slim : before != null && before.slim;
 		String cape = setsCape ? capeShown : before == null ? null : before.cape;
 		List<String> worn = cosmetics != null ? cosmetics : before == null ? Collections.<String>emptyList() : before.cosmetics;
-		return before == null ? new Look(skin, slimArms, cape, worn, true, now)
-				: new Look(skin, slimArms, cape, worn, before.arctic, now, before.fits, before.badgeStyle, before.badgeRole);
+		NametagStyle tag = setsNametag ? nametag : before == null ? NametagStyle.DEFAULT : before.nametag;
+		return before == null ? new Look(skin, slimArms, cape, worn, true, now, java.util.Collections.<String, Fit>emptyMap(), 0, null, tag)
+				: new Look(skin, slimArms, cape, worn, before.arctic, now, before.fits, before.badgeStyle, before.badgeRole, tag);
 	}
 
 	/** The request that saves this on top of {@code published} (what the server has now; null: nothing). */
@@ -147,6 +169,16 @@ public final class LookEdit {
 				list.add(new JsonPrimitive(id));
 			}
 			body.add("cosmetics", list);
+		}
+		if (setsNametag) {
+			if (published != null && published.badgeStyle != 0) {
+				body.addProperty("badge_style", published.badgeStyle);
+			}
+			if (nametag == null || nametag.isDefault()) {
+				body.add("nametag", JsonNull.INSTANCE);
+			} else {
+				body.add("nametag", nametag.toJson());
+			}
 		}
 		return body;
 	}

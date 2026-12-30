@@ -608,12 +608,13 @@ public final class Looks {
 			return look == null ? new Look(null, false, previewCape ? capeTrying : null, trying, true, now,
 					tryFits != null ? tryFits : java.util.Collections.<String, Fit>emptyMap())
 					: new Look(look.skin, look.slim, previewCape ? capeTrying : look.cape, trying, look.arctic, look.fetched,
-							tryFits != null ? tryFits : look.fits, look.badgeStyle, look.badgeRole);
+							tryFits != null ? tryFits : look.fits, look.badgeStyle, look.badgeRole, look.nametag);
 		}
 		if (previewCape) {
 			return look == null ? new Look(null, false, capeTrying,
 					java.util.Collections.<String>emptyList(), true, now)
-					: new Look(look.skin, look.slim, capeTrying, look.cosmetics, look.arctic, look.fetched, look.fits, look.badgeStyle, look.badgeRole);
+					: new Look(look.skin, look.slim, capeTrying, look.cosmetics, look.arctic, look.fetched, look.fits,
+							look.badgeStyle, look.badgeRole, look.nametag);
 		}
 		if (mine && localSkin != null && token == null) {
 			return localSkin;
@@ -638,7 +639,8 @@ public final class Looks {
 		}
 		return look == null
 				? new Look(null, false, hash, java.util.Collections.<String>emptyList(), false, System.currentTimeMillis())
-				: new Look(look.skin, look.slim, hash, look.cosmetics, look.arctic, look.fetched, look.fits, look.badgeStyle, look.badgeRole);
+				: new Look(look.skin, look.slim, hash, look.cosmetics, look.arctic, look.fetched, look.fits,
+						look.badgeStyle, look.badgeRole, look.nametag);
 	}
 
 	/** A cape from somewhere other than Arctic's server (OptiFine's): registered, never downloaded from the server. */
@@ -682,6 +684,30 @@ public final class Looks {
 			refresh(player);
 		}
 		return look == null ? 0 : look.badgeStyle;
+	}
+
+	/** Custom nametag & badge animation style for an Arctic player, defaulting to {@link NametagStyle#DEFAULT}. */
+	public NametagStyle nametag(UUID player) {
+		if (player == null || !config.customNametags) return NametagStyle.DEFAULT;
+		if (config.streamerMode && player.equals(platform.worldPlayerId())) return NametagStyle.DEFAULT;
+		Look look = cached(player);
+		if (look == null) {
+			want(player);
+			return NametagStyle.DEFAULT;
+		}
+		if (System.currentTimeMillis() - look.fetched > TimeUnit.SECONDS.toMillis(20)) {
+			refresh(player);
+		}
+		return !look.arctic && !isMe(player) ? NametagStyle.DEFAULT : look.nametag;
+	}
+
+	/** Cache-only nametag read for render paths that must not enqueue new lookups (e.g. player list). */
+	public NametagStyle peekNametag(UUID player) {
+		if (player == null || !config.customNametags) return NametagStyle.DEFAULT;
+		if (config.streamerMode && player.equals(platform.worldPlayerId())) return NametagStyle.DEFAULT;
+		Look look = cached(player);
+		if (look == null || (!look.arctic && !isMe(player))) return NametagStyle.DEFAULT;
+		return look.nametag;
 	}
 
 	/** Whether this player is on Arctic by the cache alone. Never queues a lookup (for rows drawn every frame that must not cause traffic). */
@@ -968,7 +994,7 @@ public final class Looks {
 						hasRollback = false;
 						rollback = null;
 					}
-					String why = problem(t);
+					String why = edit.setsNametag() ? nametagProblem(t) : problem(t);
 					try {
 						want(me);
 					} finally {
@@ -1027,6 +1053,30 @@ public final class Looks {
 	private void fail(String message) {
 		failure = new Failure(message, failures.incrementAndGet());
 		version.incrementAndGet();
+	}
+
+	/** Validation/entitlement error formatter tolerant of HTTP 403 custom messages on nametag updates. */
+	static String nametagProblem(Throwable t) {
+		if (t instanceof Http.Failed) {
+			int status = ((Http.Failed) t).status;
+			if (status == 403) {
+				String said = t.getMessage();
+				if (said != null && !said.startsWith("HTTP ") && said.length() <= 120) {
+					return sanitizeServerMessage(said);
+				}
+			}
+		}
+		return problem(t);
+	}
+
+	private static String sanitizeServerMessage(String said) {
+		StringBuilder plain = new StringBuilder();
+		for (int i = 0; i < said.length(); i++) {
+			char c = said.charAt(i);
+			plain.append(c >= ' ' && c != '\u007f' && c != '\u00a7' ? c : ' ');
+		}
+		String clean = plain.toString().trim();
+		return clean.isEmpty() ? Lang.t("looks.couldnt_save_your_look") : clean;
 	}
 
 	/** Why a save failed, for the player: never the request itself (which carries the sign-in). */
@@ -1368,7 +1418,7 @@ public final class Looks {
 		Look old = players.get(player);
 		Long seen = arcticSeen.get(player);
 		if (old != null && old.arctic && seen != null && now - seen < ARCTIC_GRACE_MS) {
-			return new Look(old.skin, old.slim, old.cape, old.cosmetics, true, now, old.fits, old.badgeStyle, old.badgeRole);
+			return new Look(old.skin, old.slim, old.cape, old.cosmetics, true, now, old.fits, old.badgeStyle, old.badgeRole, old.nametag);
 		}
 		arcticSeen.remove(player);
 		return fresh;
@@ -1388,7 +1438,8 @@ public final class Looks {
 		JsonElement arctic = o.get("arctic");
 		boolean onArctic = arctic != null && arctic.isJsonPrimitive() && arctic.getAsJsonPrimitive().isBoolean() && arctic.getAsBoolean();
 		return new Look(skin, "slim".equals(stringField(o, "model")), cape, Cosmetics.worn(o.get("cosmetics")), onArctic, now,
-				Fit.parse(o.get("fit")), parseBadgeStyle(o.get("badge_style")), stringField(o, "badge_role"));
+				Fit.parse(o.get("fit")), parseBadgeStyle(o.get("badge_style")), stringField(o, "badge_role"),
+				NametagStyle.parse(o.get("nametag")));
 	}
 
 	/** Only integer JSON numbers are styles: strings, fractions and huge numbers use the default. */
@@ -1812,6 +1863,11 @@ public final class Looks {
 
 	/** {@link #putLook} cape argument: keep the current cape. */
 	private static final String KEEP_CAPE = "\u0000keep";
+
+	/** Save or clear the player's custom nametag & badge animation via {@code PUT /v1/look}. */
+	public void wearNametag(final NametagStyle style) {
+		apply(LookEdit.nametag(style));
+	}
 
 	/** Publish the chosen badge through the same authenticated looks API as capes and cosmetics. */
 	public void wearBadgeStyle(final int style) {

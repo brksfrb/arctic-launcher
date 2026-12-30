@@ -224,6 +224,12 @@ public final class ClientConfig {
 	public int badgeWhere;
 	/** The badge only on other players, not on you. */
 	public boolean badgeOthersOnly;
+	/** Render custom nametag colors and badge/name animations on Arctic players. */
+	public boolean customNametags = true;
+	/** Animate badge shine and animated name colors (pulse, shine, rainbow, wave). */
+	public boolean customNametagAnimations = true;
+	/** Keep PvP/server team colors on player names while still showing custom Arctic badges and animations. */
+	public boolean keepTeamNametagColors = true;
 	/** Dynamic FOV: the view no longer widens with speed (sprinting, speed potions, flying). */
 	public boolean fovNoSpeed;
 	/** Dynamic FOV: drawing a bow no longer narrows the view. */

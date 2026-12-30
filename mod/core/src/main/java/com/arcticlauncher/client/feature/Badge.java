@@ -57,7 +57,16 @@ public final class Badge {
 		int role = 0;
 		int style = codepoint - GLYPH_BASE;
 		boolean tab = style >= 16;
-		if (codepoint >= ROLE_GLYPH_BASE) {
+		if (codepoint >= ZERO_ROLE_BASE) {
+			int code = codepoint - ZERO_ROLE_BASE;
+			role = 1 + code / 16;
+			tab = code % 16 >= ROLE_STRIDE;
+			style = code % ROLE_STRIDE;
+		} else if (codepoint >= ZERO_GLYPH_BASE && codepoint < SHINE_GLYPH_BASE) {
+			style = codepoint - ZERO_GLYPH_BASE;
+			tab = style >= 16;
+			if (tab) style -= 16;
+		} else if (codepoint >= ROLE_GLYPH_BASE) {
 			int code = codepoint - ROLE_GLYPH_BASE;
 			role = 1 + code / 16;
 			tab = code % 16 >= ROLE_STRIDE;
@@ -68,6 +77,17 @@ public final class Badge {
 		return style >= 0 && style < STYLES.size() && role < ROLES.length ? slot(style, role, tab) : -1;
 	}
 
+	public static boolean isZeroGlyph(int codepoint) {
+		return (codepoint >= ZERO_GLYPH_BASE && codepoint < SHINE_GLYPH_BASE)
+				|| (codepoint >= ZERO_ROLE_BASE && codepoint < ZERO_ROLE_BASE + 128);
+	}
+
+	public static int shineSlot(int codepoint) {
+		int code = codepoint - SHINE_GLYPH_BASE;
+		if (code < 0 || code >= STYLES.size() * 24) return -1;
+		return code;
+	}
+
 	public static int slot(int style, int role, boolean tab) {
 		return (style * ROLES.length + role) * 2 + (tab ? 1 : 0);
 	}
@@ -75,11 +95,24 @@ public final class Badge {
 	public static final int SIZE = 8;
 	public static final int TAB_SIZE = 9;
 	public static final int TEXTURE_SIZE = 256;
-	/** Bitmap fallback characters for versions before text styles could select fonts. */
+	/** Zero-advance glyphs (1.13–1.15 fallback) and shared shine frame slots. */
 	public static final char GLYPH_BASE = '\uE0A0';
 	public static final char GLYPH_GAP = '\uE0AF';
+	public static final char ZERO_GLYPH_BASE = '\uE0D0';
+	public static final char ZERO_ROLE_BASE = '\uE400';
+	public static final char SHINE_GLYPH_BASE = '\uE0F0';
 	private static final int TAB_OFFSET = 0x100;
 	private static final char MARK_BASE = '\uE100';
+	private static final char SHINE_MARK_BASE = '\uE280';
+
+	public static char zeroGlyph(int style, int role, boolean tab) {
+		if (role == 0) return (char) (ZERO_GLYPH_BASE + normalize(style) + (tab ? 16 : 0));
+		return (char) (ZERO_ROLE_BASE + (role - 1) * 16 + normalize(style) + (tab ? ROLE_STRIDE : 0));
+	}
+
+	public static char shineGlyph(int style, int frame, boolean tab) {
+		return (char) (SHINE_GLYPH_BASE + normalize(style) * 24 + (tab ? 12 : 0) + Math.floorMod(frame, 12));
+	}
 
 	public static Style definition(int id) {
 		for (Style style : STYLES) {
@@ -127,19 +160,44 @@ public final class Badge {
 		return false;
 	}
 
+	/** Shared badge shine frame index ({@code 0..11}), or {@code -1} when off/disabled. Cache-only (no traffic). */
+	public static int shineFrame(UUID wearer, long timeMs) {
+		ClientConfig config = ArcticClient.config();
+		if (config == null || !config.customNametags || !config.customNametagAnimations || ArcticClient.looks() == null) {
+			return -1;
+		}
+		return ArcticClient.looks().peekNametag(wearer).badgeShineFrame(timeMs);
+	}
+
 	/** Carry wearer and placement through old String text APIs; never consult a local style while drawing. */
 	public static String mark(boolean tab, UUID wearer) {
-		return mark(tab, style(wearer), role(wearer));
+		return mark(tab, style(wearer), role(wearer), shineFrame(wearer, System.currentTimeMillis()));
 	}
 
 	public static String mark(boolean tab, int style, String role) {
-		return "\u00a7r" + (char) (MARK_BASE + normalize(style) + roleIndex(role) * ROLE_STRIDE + (tab ? TAB_OFFSET : 0)) + "\u00a7r";
+		return mark(tab, style, role, -1);
+	}
+
+	public static String mark(boolean tab, int style, String role, int shineFrame) {
+		String base = "\u00a7r" + (char) (MARK_BASE + normalize(style) + roleIndex(role) * ROLE_STRIDE + (tab ? TAB_OFFSET : 0)) + "\u00a7r";
+		if (shineFrame < 0) return base;
+		return base + "\u00a7r" + (char) (SHINE_MARK_BASE + Math.floorMod(shineFrame, 12)) + "\u00a7r";
 	}
 
 	public static boolean marked(String text) {
 		if (text == null || text.length() < 5 || !text.startsWith("\u00a7r") || !text.substring(3, 5).equals("\u00a7r")) return false;
-		int code = text.charAt(2) - MARK_BASE;
+		char ch = text.charAt(2);
+		int shine = ch - SHINE_MARK_BASE;
+		if (shine >= 0 && shine < 12) return true;
+		int code = ch - MARK_BASE;
 		return code >= 0 && code < 128 || code >= TAB_OFFSET && code < TAB_OFFSET + 128;
+	}
+
+	public static int markedShineFrame(String text) {
+		if (!marked(text) || text.length() < 10) return -1;
+		if (!text.startsWith("\u00a7r", 5) || !text.substring(8, 10).equals("\u00a7r")) return -1;
+		int frame = text.charAt(7) - SHINE_MARK_BASE;
+		return frame >= 0 && frame < 12 ? frame : -1;
 	}
 
 	public static boolean markedTab(String text) {

@@ -35,8 +35,13 @@ abstract class TextRendererMixin {
 
 	@Inject(method = "getStringWidth", at = @At("HEAD"), cancellable = true)
 	private void arctic$badgeWidth(String text, CallbackInfoReturnable<Integer> cir) {
-		if (!Badge.marked(text)) return;
-		cir.setReturnValue(Badge.advance(Badge.markedTab(text)) + ((TextRenderer) (Object) this).getStringWidth(Badge.unmark(text)));
+		boolean badge = Badge.marked(text);
+		boolean tagged = com.arcticlauncher.legacy.LegacyHooks.hasNametagMark(text);
+		if (!badge && !tagged) return;
+		String clean = Badge.unmark(text);
+		clean = com.arcticlauncher.legacy.LegacyHooks.stripNametagMarks(clean);
+		int width = ((TextRenderer) (Object) this).getStringWidth(clean);
+		cir.setReturnValue(badge ? Badge.advance(Badge.markedTab(text)) + width : width);
 	}
 
 	//#if MC >= 1.8
@@ -46,15 +51,27 @@ abstract class TextRendererMixin {
 	@Inject(method = DRAW, at = @At("HEAD"), cancellable = true)
 	private void arctic$badge(String text, int x, int y, int color, boolean shadow, CallbackInfoReturnable<Integer> cir) {
 	//#endif
-		if (!Badge.marked(text)) return;
-		boolean tab = Badge.markedTab(text);
+		boolean badge = Badge.marked(text);
+		boolean tagged = com.arcticlauncher.legacy.LegacyHooks.hasNametagMark(text);
+		if (!badge && !tagged) return;
 		TextRenderer renderer = (TextRenderer) (Object) this;
-		com.arcticlauncher.legacy.LegacyHooks.drawBadge(x, y, color, shadow, Badge.markedStyle(text),
-				Badge.roleIndex(Badge.markedRole(text)), tab, renderer.isUnicode());
+		float startX = x;
+		String rest = text;
+		if (badge) {
+			boolean tab = Badge.markedTab(text);
+			com.arcticlauncher.legacy.LegacyHooks.drawBadge(x, y, color, shadow, Badge.markedStyle(text),
+					Badge.roleIndex(Badge.markedRole(text)), Badge.markedShineFrame(text), tab, renderer.isUnicode());
+			startX += Badge.advance(tab);
+			rest = Badge.unmark(text);
+		}
+		if (tagged) {
+			cir.setReturnValue(com.arcticlauncher.legacy.LegacyHooks.drawMarkedText(renderer, rest, startX, y, color, shadow));
+			return;
+		}
 		//#if MC >= 1.8
-		cir.setReturnValue(renderer.draw(Badge.unmark(text), x + Badge.advance(tab), y, color, shadow));
+		cir.setReturnValue(renderer.draw(rest, startX, y, color, shadow));
 		//#else
-		cir.setReturnValue(renderer.draw(Badge.unmark(text), Math.round(x + Badge.advance(tab)), y, color, shadow));
+		cir.setReturnValue(renderer.draw(rest, Math.round(startX), y, color, shadow));
 		//#endif
 	}
 }

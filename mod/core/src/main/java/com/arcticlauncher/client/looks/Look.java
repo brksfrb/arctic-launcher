@@ -9,6 +9,8 @@ public final class Look {
 	public final int badgeStyle;
 	/** Server-authoritative role, null when absent or unknown. */
 	public final String badgeRole;
+	/** Custom nametag & badge animation styling (never null; defaults to {@link NametagStyle#DEFAULT}). */
+	public final NametagStyle nametag;
 	/** Worn 3D cosmetics (catalog ids). */
 	public final java.util.List<String> cosmetics;
 	/** Playing with Arctic right now (checked in recently). */
@@ -33,8 +35,14 @@ public final class Look {
 
 	Look(String skin, boolean slim, String cape, java.util.List<String> cosmetics, boolean arctic, long fetched,
 			java.util.Map<String, Fit> fits, int badgeStyle, String badgeRole) {
+		this(skin, slim, cape, cosmetics, arctic, fetched, fits, badgeStyle, badgeRole, NametagStyle.DEFAULT);
+	}
+
+	Look(String skin, boolean slim, String cape, java.util.List<String> cosmetics, boolean arctic, long fetched,
+			java.util.Map<String, Fit> fits, int badgeStyle, String badgeRole, NametagStyle nametag) {
 		this.badgeRole = com.arcticlauncher.client.feature.Badge.roleIndex(badgeRole) == 0 ? null : badgeRole;
 		this.badgeStyle = com.arcticlauncher.client.feature.Badge.normalize(badgeStyle);
+		this.nametag = nametag == null ? NametagStyle.DEFAULT : nametag;
 		this.skin = skin;
 		this.slim = slim;
 		this.cape = cape;

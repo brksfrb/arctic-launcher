@@ -25,6 +25,10 @@ abstract class PlayerTierMixin {
 		PlayerEntity player = (PlayerEntity) self;
 		Text name = cir.getReturnValue();
 		boolean changed = false;
+		if (com.arcticlauncher.legacy.LegacyHooks.shouldWrapNametag(player, name)) {
+			name = new LiteralText(com.arcticlauncher.legacy.LegacyHooks.wrapNametag(player.getUuid(), name));
+			changed = true;
+		}
 		if (ArcticClient.config().tierNametags) {
 			Tiers.Tag tag = ArcticClient.tiers().tag(player.getUuid(), player.getGameProfile().getName());
 			if (tag != null) {

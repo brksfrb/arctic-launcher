@@ -399,8 +399,131 @@ public final class LegacyHooks {
 		com.arcticlauncher.client.feature.ContainerPeek.hover(new LegacyGfx(), mouseX, mouseY, slot.getStack());
 	}
 
+	private static final char NAMETAG_START = '\uE380';
+	private static final char NAMETAG_END = '\uE381';
+
+	/** True when {@code player}'s legacy nametag should use custom RGB/animations. */
+	public static boolean shouldWrapNametag(net.minecraft.entity.player.PlayerEntity player, Text name) {
+		ClientConfig cfg = ArcticClient.config();
+		if (cfg == null || !cfg.customNametags || ArcticClient.looks() == null) return false;
+		com.arcticlauncher.client.looks.NametagStyle style = ArcticClient.looks().nametag(player.getUuid());
+		if (style.isDefault() || !style.hasCustomTextStyle()) return false;
+		if (cfg.keepTeamNametagColors) {
+			if (player.getScoreboardTeam() != null) {
+				//#if MC >= 1.8
+				String prefix = player.getScoreboardTeam().decorateName("");
+				//#else
+				String prefix = net.minecraft.scoreboard.Team.decorateName(player.getScoreboardTeam(), "");
+				//#endif
+				if (hasColorCode(prefix)) return false;
+			}
+			String raw = name.asFormattedString();
+			if (hasColorCode(raw)) return false;
+		}
+		return true;
+	}
+
+	private static boolean hasColorCode(String s) {
+		if (s == null) return false;
+		for (int i = 0; i + 1 < s.length(); i++) {
+			if (s.charAt(i) == '\u00a7') {
+				char code = Character.toLowerCase(s.charAt(i + 1));
+				if ((code >= '0' && code <= '9') || (code >= 'a' && code <= 'f')) return true;
+			}
+		}
+		return false;
+	}
+
+	public static String wrapNametag(java.util.UUID uuid, Text name) {
+		String compact = uuid.toString().replace("-", "");
+		return "\u00a7r" + NAMETAG_START + compact + "\u00a7r" + name.asUnformattedString() + "\u00a7r" + NAMETAG_END + "\u00a7r";
+	}
+
+	public static boolean hasNametagMark(String text) {
+		return text != null && text.indexOf(NAMETAG_START) >= 0;
+	}
+
+	public static String stripNametagMarks(String text) {
+		if (!hasNametagMark(text)) return text;
+		StringBuilder sb = new StringBuilder(text.length());
+		for (int i = 0; i < text.length(); i++) {
+			if (text.charAt(i) == '\u00a7' && i + 4 < text.length() && text.charAt(i + 1) == 'r') {
+				char marker = text.charAt(i + 2);
+				if (marker == NAMETAG_START && i + 37 <= text.length() && text.charAt(i + 35) == '\u00a7' && text.charAt(i + 36) == 'r') {
+					i += 36;
+					continue;
+				}
+				if (marker == NAMETAG_END && text.charAt(i + 3) == '\u00a7' && text.charAt(i + 4) == 'r') {
+					i += 4;
+					continue;
+				}
+			}
+			sb.append(text.charAt(i));
+		}
+		return sb.toString();
+	}
+
+	/** Draw {@code text} (already unmarked for leading badge) with custom RGB/animated nametag segments. */
+	public static int drawMarkedText(net.minecraft.client.font.TextRenderer renderer, String text, float x, float y, int color, boolean shadow) {
+		int startToken = text.indexOf("\u00a7r" + NAMETAG_START);
+		if (startToken < 0 || startToken + 37 > text.length()) {
+			return drawPlainText(renderer, text, x, y, color, shadow);
+		}
+		String hex = text.substring(startToken + 3, startToken + 35);
+		java.util.UUID uuid;
+		try {
+			uuid = java.util.UUID.fromString(hex.substring(0, 8) + "-" + hex.substring(8, 12) + "-" + hex.substring(12, 16)
+					+ "-" + hex.substring(16, 20) + "-" + hex.substring(20, 32));
+		} catch (RuntimeException bad) {
+			return drawPlainText(renderer, stripNametagMarks(text), x, y, color, shadow);
+		}
+		String before = text.substring(0, startToken);
+		String afterStart = text.substring(startToken + 37);
+		String endToken = "\u00a7r" + NAMETAG_END + "\u00a7r";
+		int endIdx = afterStart.indexOf(endToken);
+		String body = endIdx >= 0 ? afterStart.substring(0, endIdx) : afterStart;
+		String after = endIdx >= 0 ? afterStart.substring(endIdx + endToken.length()) : "";
+		float cx = x;
+		if (!before.isEmpty()) {
+			drawPlainText(renderer, before, cx, y, color, shadow);
+			cx += renderer.getStringWidth(stripNametagMarks(before));
+		}
+		com.arcticlauncher.client.looks.NametagStyle style = ArcticClient.looks() != null
+				? ArcticClient.looks().peekNametag(uuid)
+				: com.arcticlauncher.client.looks.NametagStyle.DEFAULT;
+		boolean anims = ArcticClient.config() != null && ArcticClient.config().customNametagAnimations;
+		long now = anims ? style.quantizedTime(System.currentTimeMillis()) : 0L;
+		int alpha = (color >>> 24) == 0 ? 0xFF : (color >>> 24);
+		int len = body.length();
+		for (int i = 0; i < len; i++) {
+			String ch = body.substring(i, i + 1);
+			int rgb = style.sampleNameRgb(color & 0xFFFFFF, i, len, now, true);
+			float oy = anims ? style.charOffsetY(i, now) : 0f;
+			drawPlainText(renderer, ch, cx, y + oy, (alpha << 24) | rgb, shadow);
+			cx += renderer.getStringWidth(ch);
+		}
+		if (!after.isEmpty()) {
+			drawPlainText(renderer, after, cx, y, color, shadow);
+			cx += renderer.getStringWidth(stripNametagMarks(after));
+		}
+		return Math.round(cx);
+	}
+
+	private static int drawPlainText(net.minecraft.client.font.TextRenderer renderer, String s, float x, float y, int color, boolean shadow) {
+		//#if MC >= 1.8
+		return renderer.draw(s, x, y, color, shadow);
+		//#else
+		return renderer.draw(s, Math.round(x), Math.round(y), color, shadow);
+		//#endif
+	}
+
 	/** Draw the Arctic badge at the top left of the text line, using the text opacity. */
 	public static void drawBadge(float x, float y, int argb, boolean shadow, int style, int role, boolean tab, boolean unicode) {
+		drawBadge(x, y, argb, shadow, style, role, -1, tab, unicode);
+	}
+
+	/** Overload also compositing a shared white diagonal shine frame ({@code 0..11}) over the base logo. */
+	public static void drawBadge(float x, float y, int argb, boolean shadow, int style, int role, int shineFrame, boolean tab, boolean unicode) {
 		float capCenter = tab ? LegacySmoothFont.tabCapCenter(unicode) : 0f;
 		float pixelsPerUnit = LegacySmoothFont.badgePixels(x, y);
 		if (pixelsPerUnit <= 0) return;
@@ -429,6 +552,14 @@ public final class LegacyHooks {
 		}
 		com.mojang.blaze3d.platform.GlStateManager.color(1f, 1f, 1f, a);
 		badgeQuad(x, y, side);
+		if (shineFrame >= 0) {
+			Identifier shine = LegacyTextures.badgeShine(style, shineFrame);
+			if (shine != null) {
+				MinecraftClient.getInstance().getTextureManager().bindTexture(shine);
+				com.mojang.blaze3d.platform.GlStateManager.color(1f, 1f, 1f, a);
+				badgeQuad(x, y, side);
+			}
+		}
 	}
 
 	private static void badgeQuad(float x, float y, float side) {

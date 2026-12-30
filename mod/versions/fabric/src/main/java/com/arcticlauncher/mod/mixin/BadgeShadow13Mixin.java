@@ -24,6 +24,17 @@ abstract class BadgeShadow13Mixin {
 		StringBuilder out = null;
 		for (int i = 0; i < text.length(); i++) {
 			char c = text.charAt(i);
+			if (Badge.isZeroGlyph(c)) {
+				if (out == null) out = new StringBuilder(text);
+				out.setCharAt(i, BadgeTexture.ARCTIC_BLANK_ZERO);
+				continue;
+			}
+			int shine = Badge.shineSlot(c);
+			if (shine >= 0) {
+				if (out == null) out = new StringBuilder(text);
+				out.setCharAt(i, BadgeTexture.shineTab(shine) ? BadgeTexture.ARCTIC_BLANK : BadgeTexture.ARCTIC_BLANK_TAG);
+				continue;
+			}
 			int slot = Badge.glyphSlot(c);
 			if (slot >= 0) {
 				if (out == null) {
