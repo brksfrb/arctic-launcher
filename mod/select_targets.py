@@ -25,7 +25,7 @@ def select(targets, changed):
     projects = {p for f in changed for p in ("legacy", "fabric13") if f.startswith(f"mod/versions/{p}/")}
     chosen = {t["build"] for t in targets if t.get("project", "fabric") in projects} | set(ALWAYS)
     names = [t["build"] for t in targets if t["build"] in chosen]
-    return " ".join(names + (["forge-1.8.9"] if forge else []))
+    return " ".join(names + (["forge-1.8.9", "forge-1.16.5"] if forge else []))
 
 
 if __name__ == "__main__":
