@@ -95,7 +95,15 @@ def build_one(root, target):
         cwd=root, capture_output=True, text=True,
     )
     if result.returncode != 0:
-        return f"{version} failed:\n{result.stdout[-3000:]}{result.stderr[-3000:]}"
+        xml_failures = []
+        tr_dir = root / f"versions/{project}/build/test-results/test"
+        if tr_dir.is_dir():
+            for xf in sorted(tr_dir.glob("TEST-*.xml")):
+                txt = xf.read_text(errors="replace")
+                if 'failures="0"' not in txt or 'errors="0"' not in txt:
+                    xml_failures.append(f"--- {xf.name} ---\n{txt[-2000:]}")
+        extra = ("\n" + "\n".join(xml_failures)) if xml_failures else ""
+        return f"{version} failed:\n{result.stdout[-2500:]}{result.stderr[-2500:]}{extra}"
     built = root / f"versions/{project}/build/libs" / f"arctic-mod-{version}-1.0.0.jar"
     # Release builds must never ship opt-in proof harnesses.
     with zipfile.ZipFile(built) as jar:
