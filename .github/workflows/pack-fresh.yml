@@ -72,9 +72,9 @@ jobs:
           versions=$(.github/scripts/pick-mod-targets.sh)
           echo "Targets: $versions"
           if [ "$versions" = all ]; then
-            python3 mod/build.py --jobs 4
+            python3 mod/build.py --jobs 2
           else
-            python3 mod/build.py --versions "$versions" --base-pack "$RUNNER_TEMP/committed.pack" --jobs 4
+            python3 mod/build.py --versions "$versions" --base-pack "$RUNNER_TEMP/committed.pack" --jobs 2
           fi
           cp mod/dist/arctic-client.pack "$RUNNER_TEMP/fresh.pack"
 

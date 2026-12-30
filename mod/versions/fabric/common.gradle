@@ -566,6 +566,10 @@ if (atLeast('1.18')) {
 		useJUnitPlatform()
 		maxHeapSize = '1G'
 		maxParallelForks = 1
+		testLogging {
+			events 'failed'
+			exceptionFormat = 'FULL'
+		}
 		workingDir = layout.buildDirectory.dir('test-runtime').get().asFile
 		doFirst { workingDir.mkdirs() }
 	}
