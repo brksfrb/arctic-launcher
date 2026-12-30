@@ -603,16 +603,13 @@ impl ArcticApp {
     /// Discord linking, linked Minecraft accounts, and offline profile recovery — shown in the Accounts tab.
     pub(crate) fn profile_links_card(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
-        let Some(_account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
             return;
         };
         let profile = match &self.friends.view {
             Some(Ok((profile, _))) => Some(profile.clone()),
             _ => None,
         };
-        if profile.is_none() && self.friends.discord_login.is_none() {
-            return;
-        }
         theme::card(p).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(
@@ -624,6 +621,25 @@ impl ArcticApp {
             ui.add_space(4.0);
             self.friends.show_discord_login(ui, p);
             let Some(profile) = profile else {
+                if self.friends.discord_login.is_none() {
+                    if let Some(Err(e)) = &self.friends.view {
+                        let message = tf!("social.friends_couldnt_be_loaded", e = e.clone());
+                        if ui
+                            .add_enabled_ui(self.friends.loading.is_none(), |ui| {
+                                self.arctic_access_notice(ui, Access::Failed, &message)
+                            })
+                            .inner
+                        {
+                            self.refresh_friends(ui.input(|input| input.time), account.clone());
+                        }
+                    } else {
+                        self.arctic_access_notice(
+                            ui,
+                            Access::Loading,
+                            t!("social.loading_friends"),
+                        );
+                    }
+                }
                 return;
             };
             ui.label(RichText::new(t!("social.discord")).small().color(p.muted));
