@@ -210,6 +210,12 @@ public final class Http {
 				Math.min(CONNECT_MS, timeoutMillis), timeoutMillis), StandardCharsets.UTF_8);
 	}
 
+	/** Send raw request bytes with a custom Content-Type (such as multipart/form-data). */
+	public static String sendBytes(String method, String url, String token, byte[] body, String contentType)
+			throws IOException {
+		return new String(request(method, url, token, body, contentType), StandardCharsets.UTF_8);
+	}
+
 	private static byte[] request(String method, URL target, String token, byte[] body, String contentType,
 			int connectMillis, int readMillis) throws IOException {
 		// This PC (the launcher's bridge) is never reached through the proxy.

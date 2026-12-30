@@ -106,7 +106,7 @@ abstract class PauseScreenMixin extends Screen {
 	//#if MC >= 26.1
 	@WrapOperation(method = "init", at = @At(value = "NEW", target = "(IIIILnet/minecraft/network/chat/Component;Lnet/minecraft/client/gui/Font;)Lnet/minecraft/client/gui/components/StringWidget;"))
 	private StringWidget arctic$heading(int x, int y, int w, int h, Component title, Font font, Operation<StringWidget> original) {
-		if (ArcticClient.style() != Style.ARCTIC || y != 40 || ((Object) this).getClass() != PauseScreen.class) {
+		if (!ArcticClient.style().isArctic() || y != 40 || ((Object) this).getClass() != PauseScreen.class) {
 			return original.call(x, y, w, h, title, font);
 		}
 		return com.arcticlauncher.mod.ArcticPauseHeading.create(x, Math.max(40, height / 4 - 18), w, h, title, font);
@@ -117,14 +117,17 @@ abstract class PauseScreenMixin extends Screen {
 	@WrapWithCondition(method = "extractBackground", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/gui/screens/PauseScreen;extractBlurredBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
 	private boolean arctic$blur(PauseScreen screen, GuiGraphicsExtractor graphics) {
-		return ArcticClient.style() != Style.ARCTIC || screen.getClass() != PauseScreen.class;
+		if (!ArcticClient.style().isArctic() || screen.getClass() != PauseScreen.class) {
+			return true;
+		}
+		return !com.arcticlauncher.mod.VulkanCompat.ACTIVE;
 	}
 
 	@WrapWithCondition(method = "extractBackground", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/gui/screens/PauseScreen;extractMenuBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
 	private boolean arctic$dim(PauseScreen screen, GuiGraphicsExtractor graphics) {
-		if (ArcticClient.style() != Style.ARCTIC || screen.getClass() != PauseScreen.class) return true;
-		graphics.fill(0, 0, width, height, 0x8C070E1B);
+		if (!ArcticClient.style().isArctic() || screen.getClass() != PauseScreen.class) return true;
+		graphics.fill(0, 0, width, height, 0x5E070E1B);
 		return false;
 	}
 	//#endif

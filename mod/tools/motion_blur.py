@@ -144,10 +144,10 @@ out vec4 fragColor;
 BLIT = {"BlitConfig": [{"name": "ColorModulate", "type": "vec4", "value": [1.0, 1.0, 1.0, 1.0]}]}
 
 
-def effect(shader, strength):
+def effect(shader, strength, vertex_shader="minecraft:core/screenquad"):
     def blit(source, target):
         return {
-            "vertex_shader": "minecraft:core/screenquad",
+            "vertex_shader": vertex_shader,
             "fragment_shader": "minecraft:post/blit",
             "inputs": [{"sampler_name": "In", "target": source}],
             "output": target,
@@ -160,7 +160,7 @@ def effect(shader, strength):
         "targets": {"swap": {}, "previous": {"persistent": True, "clear_color": 0}},
         "passes": [
             {
-                "vertex_shader": "minecraft:core/screenquad",
+                "vertex_shader": vertex_shader,
                 "fragment_shader": f"arctic:post/{shader}",
                 "inputs": [
                     {"sampler_name": "In", "target": "minecraft:main"},
@@ -178,13 +178,13 @@ def effect(shader, strength):
     }
 
 
-def smear_effect(shader):
+def smear_effect(shader, vertex_shader="minecraft:core/screenquad"):
     zero4 = [0.0, 0.0, 0.0, 0.0]
     return {
         "targets": {"swap": {}},
         "passes": [
             {
-                "vertex_shader": "minecraft:core/screenquad",
+                "vertex_shader": vertex_shader,
                 "fragment_shader": f"arctic:post/{shader}",
                 "inputs": [{"sampler_name": "In", "target": "minecraft:main", "bilinear": True}],
                 "output": "swap",
@@ -197,7 +197,7 @@ def smear_effect(shader):
                 ]},
             },
             {
-                "vertex_shader": "minecraft:core/screenquad",
+                "vertex_shader": vertex_shader,
                 "fragment_shader": "minecraft:post/blit",
                 "inputs": [{"sampler_name": "In", "target": "swap"}],
                 "output": "minecraft:main",
@@ -216,11 +216,23 @@ def main():
         (ASSETS / f"shaders/post/{shader}.fsh").write_text(source, encoding="utf-8", newline="\n")
         path = ASSETS / f"post_effect/motion_blur_smear{suffix}.json"
         path.write_text(json.dumps(smear_effect(shader), indent=2) + "\n", encoding="utf-8", newline="\n")
+    # 26.4+ replaced screenquad with screentriangle.
+    (ASSETS / "post_effect/motion_blur_smear_tri.json").write_text(
+        json.dumps(smear_effect("motion_blur_smear", "minecraft:core/screentriangle"), indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     for suffix, (shader, source) in DIALECTS.items():
         (ASSETS / f"shaders/post/{shader}.fsh").write_text(source, encoding="utf-8", newline="\n")
         for level, strength in STRENGTHS.items():
             path = ASSETS / f"post_effect/motion_blur{suffix}_{level}.json"
             path.write_text(json.dumps(effect(shader, strength), indent=2) + "\n", encoding="utf-8", newline="\n")
+    for level, strength in STRENGTHS.items():
+        (ASSETS / f"post_effect/motion_blur_tri_{level}.json").write_text(
+            json.dumps(effect("motion_blur", strength, "minecraft:core/screentriangle"), indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
     # 1.21.6 (format 63) on: before 1.21.9 the game reads pack_format/supported_formats, after it
     # min_format/max_format.
     meta = {"pack": {

@@ -6,18 +6,24 @@ import com.arcticlauncher.client.MenuKey;
 import com.arcticlauncher.client.SearchKey;
 import com.arcticlauncher.client.ui.KeyButton;
 import com.arcticlauncher.client.config.ClientConfig;
+import com.arcticlauncher.client.feature.TitlePanorama;
 import com.arcticlauncher.client.style.Style;
 import com.arcticlauncher.client.ui.Button;
 import com.arcticlauncher.client.ui.Label;
+import java.io.File;
+import java.util.List;
 
 /**
  * The client's own settings, opened by the sidebar's Settings button: the Mods grid's tile size, how the menus look
  * (what the Menu Style card was), and the client's keys. Mods' settings stay on their cards.
  */
 final class SettingsTab implements MenuTab {
-	private static final int CARD_H = 66;
-	private static final int GAP = 6;
-	private static final int LINE = 12;
+	private static final int CARD_H = 72;
+	private static final int GAP = 8;
+	private static final int LINE = 14;
+	private static final int[] ACCENT_SWATCHES = {
+			0xFF7DD3FC, 0xFF86EFAC, 0xFF818CF8, 0xFFFB7185, 0xFFFBBF24, 0xFFC084FC, 0xFFE2E8F0
+	};
 
 	@Override
 	public String title() {
@@ -56,6 +62,17 @@ final class SettingsTab implements MenuTab {
 		Style chosen = ArcticClient.style();
 		f.put(new Label(chosen.name, Label.Kind.ACCENT), x, f.row(LINE), f.w, LINE);
 		f.put(new Label(Lang.t(chosen.description), Label.Kind.MUTED), x, f.row(LINE + 4), f.w, LINE);
+		f.swatches(Lang.t("mods.custom_accent"), ACCENT_SWATCHES,
+				() -> c.customAccent == 0 ? Style.byId(c.style).accent : c.customAccent,
+				rgb -> c.customAccent = rgb);
+		if (c.customAccent != 0) {
+			f.actions(Lang.t("mods.custom_accent_reset_row"), new String[] {Lang.t("mods.custom_accent_reset")},
+					new Runnable[] {() -> {
+						c.customAccent = 0;
+						ArcticClient.saveConfig();
+						host.rebuild();
+					}});
+		}
 		f.toggle(Lang.t("mods.fancy"), Lang.t("mods.smooth_font_and_rounded_smooth_shapes"), () -> c.fancy, on -> {
 			c.fancy = on;
 			ArcticClient.platform().setSmoothFont(on);
@@ -109,6 +126,55 @@ final class SettingsTab implements MenuTab {
 					c.menuEditorCorner = i;
 					MenuCustomizer.changed();
 				});
+
+		f.section(Lang.t("mods.panorama_title_background"));
+		f.choice(Lang.t("mods.panorama_background"),
+				new String[] {Lang.t("mods.panorama"), Lang.t("mods.panorama_night_sky"), Lang.t("mods.panorama_usual_background")},
+				() -> Math.max(0, Math.min(ClientConfig.TITLE_BG_VANILLA, c.titleBackgroundMode)),
+				mode -> {
+					c.titleBackgroundMode = mode;
+					if (mode != ClientConfig.TITLE_BG_PANORAMA) {
+						TitlePanorama.reset();
+					} else {
+						ArcticClient.saveConfig();
+					}
+					host.rebuild();
+				});
+		final List<File> captures = TitlePanorama.captures(TitlePanorama.capturesDir());
+		if (!captures.isEmpty()) {
+			final int count = Math.min(captures.size(), 10);
+			final List<File> shown = captures.subList(0, count);
+			String[] options = new String[count + 1];
+			options[0] = Lang.t("mods.panorama_bundled");
+			for (int i = 0; i < count; i++) {
+				options[i + 1] = shown.get(i).getName();
+			}
+			f.cycle(Lang.t("mods.panorama_saved"), options, () -> {
+				File now = TitlePanorama.chosen();
+				if (now == null) {
+					return 0;
+				}
+				for (int i = 0; i < shown.size(); i++) {
+					if (shown.get(i).equals(now)) {
+						return i + 1;
+					}
+				}
+				return 0;
+			}, i -> {
+				c.titleBackgroundMode = ClientConfig.TITLE_BG_PANORAMA;
+				if (i == 0) {
+					TitlePanorama.reset();
+				} else {
+					TitlePanorama.set(shown.get(i - 1));
+				}
+			});
+		}
+		if (ArcticClient.platform().hasMenuPanorama()) {
+			f.toggle(Lang.t("mods.menu_panorama"), Lang.t("mods.menu_panorama_hint"), () -> c.menuPanorama, on -> {
+				c.menuPanorama = on;
+				ArcticClient.saveConfig();
+			});
+		}
 
 		f.section(Lang.t("mods.controls"));
 		f.key(Lang.t("mods.menu_key"), Lang.t("mods.also_in_minecrafts_controls_under_arctic_esc_restores"),

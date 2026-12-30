@@ -31,7 +31,7 @@ public final class ArcticPauseHeading extends StringWidget {
 		if (gfx == null) gfx = new GfxImpl(graphics);
 		else gfx.bind(graphics);
 		gfx.menuText(Draw.TEST_MENU_FANCY);
-		Draw.centered(gfx, heading, gfx.width() / 2, getY(), Style.D4.text, true);
+		Draw.centered(gfx, heading, gfx.width() / 2, getY(), com.arcticlauncher.client.ArcticClient.buttonStyle().text, true);
 	}
 }
 //#endif

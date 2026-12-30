@@ -44,7 +44,7 @@ final class MenuFrame {
 	final int pitch, account;
 
 	int listTop() {
-		return top + 30;
+		return top + 34;
 	}
 
 	/** The Settings button: the last row, under the account card. */
@@ -87,20 +87,20 @@ final class MenuFrame {
 				icons[j] = "asset:icons/glint";
 			}
 		}
-		x = width >= 450 ? 14 : 5;
-		y = height >= 260 ? 15 : 5;
+		x = width >= 450 ? 10 : 4;
+		y = height >= 260 ? 10 : 4;
 		right = Math.max(x + 1, width - x);
 		bottom = Math.max(y + 1, height - y);
 		sidebar = width >= 400 && height >= 200;
-		divider = x + 114;
-		content = sidebar ? divider + 8 : x + 6;
-		top = y + 7;
+		divider = x + 132;
+		content = sidebar ? divider + 10 : x + 8;
+		top = y + 8;
 		// Rows as roomy as fit with the account card, then a slim card, then none.
 		int rows = cats.length + PAGES.length + 1;
-		int p = 14, a = 0;
+		int p = 15, a = 0;
 		search:
-		for (int[] pass : new int[][] {{36, 18}, {22, 18}, {36, 14}, {22, 14}, {0, 14}}) {
-			for (int pp = 20; pp >= pass[1]; pp--) {
+		for (int[] pass : new int[][] {{40, 20}, {26, 20}, {40, 15}, {26, 15}, {0, 15}}) {
+			for (int pp = 24; pp >= pass[1]; pp--) {
 				int end = listTop() + rows * pp + SPLIT;
 				if (end <= (pass[0] == 0 ? bottom - 8 : bottom - 12 - pass[0])) {
 					p = pp;
@@ -153,8 +153,8 @@ final class MenuFrame {
 				protected void draw(Gfx g, Style s, int mx, int my, float dt) {
 					boolean active = page == null && selected == category;
 					if (active || hover > 0) {
-						int fill = active ? 0xFF153F56 : Draw.alpha(s.buttonHover, hover);
-						Draw.round(g, x, y, x + w, y + h, 2, fill);
+						int fill = active ? Draw.alpha(s.accent, 0.22f) : Draw.alpha(s.buttonHover, hover);
+						Draw.round(g, x, y, x + w, y + h, 3, fill);
 					}
 					if (active) {
 						g.fill(x, y + 4, x + 2, y + h - 4, s.accent);
@@ -233,11 +233,12 @@ final class MenuFrame {
 	void draw(Gfx g, Style s) {
 		Skin.panel(g, s, x, y, right, bottom);
 		if (!sidebar) return;
-		g.fill(x + 1, y + 1, divider, bottom - 1, 0xBD070F1A);
-		g.fill(divider, top, divider + 1, bottom - 8, s.border);
-		g.fill(x + 6, top + 24, divider - 6, top + 25, s.border);
+		g.gradient(x + 2, y + 2, divider, bottom - 2, 0x9C081120, 0x78050C17);
+		int line = Draw.alpha(s.border, 0.55f);
+		g.fill(divider, top, divider + 1, bottom - 8, line);
+		g.fill(x + 6, top + 24, divider - 6, top + 25, line);
 		int split = pagesTop() - SPLIT / 2 - 1;
-		g.fill(x + 6, split, divider - 6, split + 1, s.border);
+		g.fill(x + 6, split, divider - 6, split + 1, line);
 		BrandMark.draw(g, x + 9, top + 3, 14);
 		g.text("§lArctic", x + 29, top + 1, s.text, false); // i18n-ignore: brand
 		g.text(Lang.t("mods.client"), x + 29, top + 12, s.muted, false);

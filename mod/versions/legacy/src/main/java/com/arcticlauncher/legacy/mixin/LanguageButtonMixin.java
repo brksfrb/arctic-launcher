@@ -37,7 +37,7 @@ abstract class LanguageButtonMixin extends ButtonWidget {
 	//#else
 	private void arctic$icon(MinecraftClient mc, int mx, int my, CallbackInfo ci) {
 	//#endif
-		if (ArcticClient.style() != Style.ARCTIC || mc.currentScreen == null
+		if (!ArcticClient.style().isArctic() || mc.currentScreen == null
 				|| mc.currentScreen.getClass() != TitleScreen.class || !visible) return;
 		if (arctic$chrome == null) arctic$chrome = new NativeMenuButton();
 		boolean over = mx >= x && my >= y && mx < x + width && my < y + height;

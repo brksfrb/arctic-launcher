@@ -18,14 +18,14 @@ import com.arcticlauncher.client.Lang;
  * Shift still goes straight to the HUD screen or the Mods menu.
  */
 final class ArcticHub extends Page {
-	private static final int PANEL_W = 264;
-	private static final int PAD = 12;
-	private static final int HEADER_H = 26;
-	private static final int HERO_H = 38;
-	private static final int TILE_H = 32;
-	private static final int SMALL_H = 40;
-	private static final int GAP = 6;
-	private static final int ICON = 16;
+	private static final int PANEL_W = 304;
+	private static final int PAD = 14;
+	private static final int HEADER_H = 30;
+	private static final int HERO_H = 44;
+	private static final int TILE_H = 38;
+	private static final int SMALL_H = 44;
+	private static final int GAP = 8;
+	private static final int ICON = 18;
 
 	private int px;
 	private int py;

@@ -18,12 +18,42 @@ import java.util.UUID;
 final class MojangSkin {
 	private static final Gson GSON = new Gson();
 	private static final String PROFILE = "https://sessionserver.mojang.com/session/minecraft/profile/";
+	private static final String MOJANG_SKINS_API = "https://api.minecraftservices.com/minecraft/profile/skins";
 	/** Skins are only ever fetched from Mojang's texture host. */
 	private static final String TEXTURES = "textures.minecraft.net/texture/";
 	private static final long RETRY_MS = 60_000;
 	/** Where the game keeps its default skin (1.19.3 moved it). */
 	private static final String[] DEFAULTS = {
 			"assets/minecraft/textures/entity/player/wide/steve.png", "assets/minecraft/textures/entity/steve.png"};
+
+	/** Mojang accepts only 64x64 and 64x32 PNGs (HD skins stay on Arctic). */
+	static boolean isMojangSize(byte[] png) {
+		Pixels p = png == null ? null : Pixels.decode(png);
+		return p != null && p.width == 64 && (p.height == 64 || p.height == 32);
+	}
+
+	/** Upload a 64x64 / 64x32 skin directly to the active Microsoft account's Mojang profile. */
+	static void upload(String mcToken, byte[] png, boolean slim) throws java.io.IOException {
+		if (mcToken == null || mcToken.isEmpty()) {
+			throw new java.io.IOException("missing session token");
+		}
+		if (!isMojangSize(png)) {
+			throw new java.io.IOException("Mojang only supports 64x64 or 64x32 skins"); // i18n-ignore
+		}
+		String boundary = "----arctic" + UUID.randomUUID().toString().replace("-", "");
+		String variant = slim ? "slim" : "classic";
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		String head = "--" + boundary + "\r\n"
+				+ "Content-Disposition: form-data; name=\"variant\"\r\n\r\n"
+				+ variant + "\r\n"
+				+ "--" + boundary + "\r\n"
+				+ "Content-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\n"
+				+ "Content-Type: image/png\r\n\r\n"; // i18n-ignore: multipart header
+		out.write(head.getBytes(StandardCharsets.UTF_8));
+		out.write(png);
+		out.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+		Http.sendBytes("POST", MOJANG_SKINS_API, mcToken, out.toByteArray(), "multipart/form-data; boundary=" + boundary);
+	}
 
 	/** A skin's address and arm model, from a session-server profile. */
 	static final class Found {

@@ -27,6 +27,8 @@ public final class ClientConfig {
 	public Set<String> hiddenPlayers = new HashSet<String>();
 	/** Menu style id (see {@code Style}). */
 	public String style = "arctic";
+	/** Custom accent RGB/ARGB (0 = use the active style's default accent). */
+	public int customAccent;
 	/** When the launcher's style choice was last applied (its timestamp). */
 	public long styleFromLauncher;
 	/** Arctic's loading screen instead of Minecraft's red one, at startup and while resource packs reload (1.18.2 and newer). */
@@ -35,6 +37,13 @@ public final class ClientConfig {
 	public String titlePanorama = "";
 	/** When the launcher's title panorama choice was last applied (its timestamp). */
 	public long titlePanoramaFromLauncher;
+	/** Title background preference: 0 = Panorama, 1 = Arctic Night Sky, 2 = Vanilla. */
+	public int titleBackgroundMode;
+	public static final int TITLE_BG_PANORAMA = 0;
+	public static final int TITLE_BG_BACKDROP = 1;
+	public static final int TITLE_BG_VANILLA = 2;
+	/** Show the spinning 360° panorama behind glassy Arctic menus outside a world. */
+	public boolean menuPanorama = true;
 	/** HUD widget id → placement. */
 	public Map<String, HudSlot> hud = new LinkedHashMap<String, HudSlot>();
 	/** Bumped whenever {@link #hud} is replaced or cleared (the HUD keeps its slots looked up until then). Not saved. */
@@ -225,6 +234,12 @@ public final class ClientConfig {
 	public int badgeWhere;
 	/** The badge only on other players, not on you. */
 	public boolean badgeOthersOnly;
+	/** Render custom nametag colors and badge/name animations on Arctic players. */
+	public boolean customNametags = true;
+	/** Animate badge shine and animated name colors (pulse, shine, rainbow, wave). */
+	public boolean customNametagAnimations = true;
+	/** Keep PvP/server team colors on player names while still showing custom Arctic badges and animations. */
+	public boolean keepTeamNametagColors = true;
 	/** Dynamic FOV: the view no longer widens with speed (sprinting, speed potions, flying). */
 	public boolean fovNoSpeed;
 	/** Dynamic FOV: drawing a bow no longer narrows the view. */
@@ -885,6 +900,9 @@ public final class ClientConfig {
 		if (combatFeedback == null) {
 			combatFeedback = hitMarker || hitSound > 0 || killSound > 0 || lowHealthWarning
 					|| killEffect > 0 || !killSong.isEmpty();
+		}
+		if (titleBackgroundMode < TITLE_BG_PANORAMA || titleBackgroundMode > TITLE_BG_VANILLA) {
+			titleBackgroundMode = TITLE_BG_PANORAMA;
 		}
 	}
 

@@ -23,8 +23,8 @@ final class ModsScreen extends Page {
 	private static final int GAP = 6;
 	/** Narrowest a card gets per tile size (small, medium, big): the grid fits as many per row as this allows. */
 	private static final int[] CARD_MIN = {54, 72, 104};
-	private static final int CARD_H = 63;
-	private static final int CARD_H_ROOMY = 71;
+	private static final int CARD_H = 68;
+	private static final int CARD_H_ROOMY = 76;
 	private static final int RECENT_MAX = 4;
 	private static final String[] FIRST = {
 			"armorhider", "zoom", "freelook", "sprint", "sneak", "waypoints", "screenshots",
@@ -87,14 +87,14 @@ final class ModsScreen extends Page {
 		keys.clear();
 		frame = new MenuFrame(width, height);
 		int x = frame.content, end = frame.end();
-		int searchW = Math.min(120, Math.max(34, (end - x) / 3));
-		int searchX = end - 20 - searchW;
-		add(search).bounds(searchX, frame.top, searchW, 16);
-		add(new Button("×", this::close)).bounds(end - 16, frame.top, 16, 16);
-		if (ArcticClient.platform().hasFeatures() && searchX - x >= 90) {
+		int searchW = Math.min(136, Math.max(40, (end - x) / 3));
+		int searchX = end - 22 - searchW;
+		add(search).bounds(searchX, frame.top, searchW, 18);
+		add(new Button("×", this::close)).bounds(end - 18, frame.top, 18, 18);
+		if (ArcticClient.platform().hasFeatures() && searchX - x >= 94) {
 			// Back to the HUD editor this was opened from, rather than stacking another one.
 			add(new Button(Lang.t("mods.edit_hud"), () -> ArcticClient.platform().openPage(back instanceof HudEditor ? back : new HudEditor())))
-					.bounds(searchX - 62, frame.top, 56, 16);
+					.bounds(searchX - 66, frame.top, 60, 18);
 		}
 		if (category == Mod.Category.NEW && !ModCatalog.hasLatest()) category = Mod.Category.ALL;
 		Host navigation = host();
@@ -102,8 +102,8 @@ final class ModsScreen extends Page {
 				null, id -> Menus.open(id, this));
 		if (end - x >= 220 && ArcticClient.platform().hasFeatures() && category == Mod.Category.CLIENT) {
 			add(new Button(Lang.t("mods.presets"), () -> ArcticClient.platform().openPage(new Presets())))
-					.bounds(x, rows, 56, 16);
-			rows += 20;
+					.bounds(x, rows, 62, 18);
+			rows += 22;
 		}
 		if (category == Mod.Category.HUD) {
 			int cx = x;

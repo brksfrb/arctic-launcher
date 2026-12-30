@@ -855,6 +855,15 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public String minecraftAccessToken() {
+		if (offlineSession()) {
+			return null;
+		}
+		String token = mc().getUser().getAccessToken();
+		return token == null || token.isEmpty() || "0".equals(token) ? null : token;
+	}
+
+	@Override
 	public String playerName() {
 		return mc().getUser().getName();
 	}
@@ -1732,6 +1741,15 @@ final class FabricPlatform implements Platform {
 		return true;
 		//#else
 		return !VulkanCompat.ACTIVE;
+		//#endif
+	}
+
+	@Override
+	public boolean hasMenuPanorama() {
+		//#if MC >= 1.20.6
+		return true;
+		//#else
+		return false;
 		//#endif
 	}
 

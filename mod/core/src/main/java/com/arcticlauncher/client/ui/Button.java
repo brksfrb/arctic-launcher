@@ -68,7 +68,7 @@ public class Button extends Widget {
 
 	@Override
 	protected void draw(Gfx g, Style s, int mx, int my, float dt) {
-		if (menuStyle && s == Style.ARCTIC) s = Style.D4;
+		if (menuStyle && s.isArctic()) s = com.arcticlauncher.client.ArcticClient.buttonStyle();
 		int textColor;
 		if (primary || selected) {
 			Skin.primary(g, s, x, y, w, h, enabled, hover);

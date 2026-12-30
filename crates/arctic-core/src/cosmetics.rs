@@ -110,6 +110,45 @@ pub struct Look {
     /// How some of them sit, by id.
     #[serde(default)]
     pub fit: std::collections::BTreeMap<String, Fit>,
+    /// Custom nametag and animated badge styling (omitted when default/unset).
+    #[serde(default)]
+    pub nametag: Option<NametagStyle>,
+}
+
+/// Custom nametag & badge animation styling synced via `/v1/look` and `/v1/players`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[serde(default)]
+pub struct NametagStyle {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub badge_color: Option<u32>,
+    pub badge_anim: String,
+    pub name_mode: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name_color: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name_color2: Option<u32>,
+    pub name_anim: String,
+    pub speed: u8,
+}
+
+impl Default for NametagStyle {
+    fn default() -> Self {
+        Self {
+            badge_color: None,
+            badge_anim: "none".to_owned(),
+            name_mode: "default".to_owned(),
+            name_color: None,
+            name_color2: None,
+            name_anim: "none".to_owned(),
+            speed: 1,
+        }
+    }
+}
+
+impl NametagStyle {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Half pixels a face cosmetic can move up or down (the server keeps it within this).
@@ -167,6 +206,8 @@ pub struct NewLook {
     pub cosmetics: Option<Vec<String>>,
     /// How they sit; `None` leaves the current fits.
     pub fit: Option<std::collections::BTreeMap<String, Fit>>,
+    /// Tri-state: `None` omits the field (keeps server copy); `Some(None)` resets; `Some(Some(s))` updates.
+    pub nametag: Option<Option<NametagStyle>>,
 }
 
 impl NewLook {
@@ -189,6 +230,7 @@ impl NewLook {
             cape,
             cosmetics: None,
             fit: None,
+            nametag: None,
         }
     }
 }
@@ -284,6 +326,9 @@ fn put_look_before(
             }
             if let Some(fit) = &look.fit {
                 body["fit"] = serde_json::json!(fit);
+            }
+            if let Some(nametag) = &look.nametag {
+                body["nametag"] = serde_json::json!(nametag);
             }
             body
         })
@@ -2907,6 +2952,17 @@ mod tests {
             serde_json::from_str(r#"{"skin":"ab","model":"slim","cape":null}"#).unwrap();
         assert_eq!(look.variant(), Variant::Slim);
         assert_eq!(look.cape, None);
+        assert_eq!(look.nametag, None);
+        let with_tag: Look = serde_json::from_str(
+            r#"{"skin":null,"cape":null,"nametag":{"name_mode":"rainbow"}}"#,
+        )
+        .unwrap();
+        let tag = with_tag.nametag.expect("nametag parsed");
+        assert_eq!(tag.name_mode, "rainbow");
+        assert_eq!(tag.badge_anim, "none");
+        assert_eq!(tag.name_anim, "none");
+        assert_eq!(tag.speed, 1);
+        assert_eq!(tag.badge_color, None);
         let empty: Look = serde_json::from_str(r#"{"skin":null,"cape":null}"#).unwrap();
         assert_eq!(empty.variant(), Variant::Classic);
     }

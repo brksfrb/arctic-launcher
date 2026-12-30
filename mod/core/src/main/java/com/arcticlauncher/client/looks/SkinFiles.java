@@ -116,6 +116,24 @@ public final class SkinFiles {
 		return name.length() > SkinNames.MAX ? name.substring(0, SkinNames.MAX) : name;
 	}
 
+	/** Best starting directory for picking a skin file interactively. */
+	public static File initialBrowseDir(File gameDir) {
+		if (gameDir != null) {
+			File skins = new File(gameDir, "skins");
+			if (skins.isDirectory()) {
+				return skins;
+			}
+		}
+		String home = System.getProperty("user.home");
+		if (home != null && !home.isEmpty()) {
+			File downloads = new File(home, "Downloads"); // i18n-ignore: standard folder name
+			if (downloads.isDirectory()) {
+				return downloads;
+			}
+		}
+		return gameDir;
+	}
+
 	private static byte[] header(File f) {
 		byte[] head = new byte[24];
 		try (InputStream in = new FileInputStream(f)) {

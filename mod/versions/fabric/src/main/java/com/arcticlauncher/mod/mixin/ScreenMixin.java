@@ -54,6 +54,20 @@ abstract class ScreenMixin {
 		}
 		arctic$draw(new GfxImpl(g), ci);
 	}
+
+	@Inject(method = "extractPanorama", at = @At("TAIL"))
+	//#if MC >= 26.4
+	private void arctic$menuPanoramaVeil(GuiGraphicsExtractor g, CallbackInfo ci) {
+	//#else
+	private void arctic$menuPanoramaVeil(GuiGraphicsExtractor g, float delta, CallbackInfo ci) {
+	//#endif
+		if ((Object) this instanceof TitleScreen || (Object) this instanceof com.arcticlauncher.mod.PageScreen) {
+			return;
+		}
+		if (ArcticClient.restyles() && TitlePanorama.showBehindMenus()) {
+			Backdrop.veil(new GfxImpl(g), ArcticClient.style());
+		}
+	}
 	//#elif MC >= 1.20
 	@Inject(method = "renderDirtBackground", at = @At("HEAD"), cancellable = true)
 	private void arctic$backdrop(GuiGraphicsExtractor g, CallbackInfo ci) {
@@ -74,6 +88,9 @@ abstract class ScreenMixin {
 
 	private static void arctic$draw(GfxImpl gfx, CallbackInfo ci) {
 		if (ArcticClient.restyles()) {
+			if (TitlePanorama.showBehindMenus()) {
+				return;
+			}
 			Backdrop.render(gfx, ArcticClient.style());
 			// Under VulkanMod the game's panorama still draws (hidden under the backdrop): VulkanMod's
 			// menu blur crashes the graphics driver when nothing was drawn into the frame before it.

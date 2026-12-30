@@ -665,16 +665,155 @@ public final class Compat {
 		//#endif
 	}
 
+	/** Non-reset scoreboard team color for {@code player}, or null. */
+	public static Integer teamRgb(Player player) {
+		if (player == null) return null;
+		net.minecraft.world.scores.Team team = player.getTeam();
+		if (team == null) return null;
+		//#if MC >= 26.2
+		java.util.Optional<net.minecraft.world.scores.TeamColor> color = team.getColor();
+		return color == null || color.isEmpty() ? null : color.get().rgb();
+		//#else
+		net.minecraft.ChatFormatting color = team.getColor();
+		return color == null || color == net.minecraft.ChatFormatting.RESET ? null : color.getColor();
+		//#endif
+	}
+
+	/** Apply {@code style} to {@code name}, honoring server/team colors when {@code keepTeamColors} is on. */
+	public static net.minecraft.network.chat.Component styledNametag(
+			net.minecraft.network.chat.Component name, Integer teamRgb,
+			com.arcticlauncher.client.looks.NametagStyle style, long timeMs, boolean anims, boolean keepTeamColors) {
+		if (style == null || !style.hasCustomTextStyle()) {
+			return name;
+		}
+		boolean componentColored = hasExplicitColor(name, 0);
+		boolean hasServerColor = teamRgb != null || componentColored;
+		boolean overrideColor = !(keepTeamColors && hasServerColor);
+		if (!overrideColor) {
+			// Server/team color wins: only apply subtle shine/pulse highlight over a plain single-team color, never recolor rich tags.
+			String anim = style.nameAnim;
+			boolean subtleAnim = anims && (com.arcticlauncher.client.looks.NametagStyle.ANIM_SHINE.equals(anim)
+					|| com.arcticlauncher.client.looks.NametagStyle.ANIM_PULSE.equals(anim));
+			if (!subtleAnim || teamRgb == null || componentColored) {
+				return name;
+			}
+		}
+		String raw = name.getString();
+		if (raw.isEmpty()) {
+			return name;
+		}
+		String stripped = stripFormattingCodes(raw);
+		int len = stripped.length();
+		if (len == 0) {
+			return name;
+		}
+		long sampleTime = anims ? timeMs : 0L;
+		int fallbackRgb = teamRgb != null ? teamRgb : 0xFFFFFF;
+		net.minecraft.network.chat.MutableComponent out = empty();
+		int runStart = 0;
+		int runRgb = style.sampleNameRgb(fallbackRgb, 0, len, sampleTime, overrideColor);
+		for (int i = 1; i <= len; i++) {
+			int nextRgb = i < len ? style.sampleNameRgb(fallbackRgb, i, len, sampleTime, overrideColor) : runRgb + 1;
+			if (nextRgb != runRgb) {
+				out.append(coloredSegment(stripped.substring(runStart, i), name.getStyle(), runRgb));
+				runStart = i;
+				runRgb = nextRgb;
+			}
+		}
+		return out;
+	}
+
+	private static net.minecraft.network.chat.MutableComponent coloredSegment(
+			String text, net.minecraft.network.chat.Style base, int rgb) {
+		//#if MC >= 1.16
+		net.minecraft.network.chat.TextColor tc = net.minecraft.network.chat.TextColor.fromRgb(rgb & 0xFFFFFF);
+		return literal(text).withStyle(base.withColor(tc));
+		//#else
+		return literal("\u00a7" + nearestFormattingCode(rgb) + text);
+		//#endif
+	}
+
+	//#if MC < 1.16
+	private static final int[] LEGACY_PALETTE = {
+		0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA,
+		0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF
+	};
+	private static final char[] LEGACY_CODES = "0123456789abcdef".toCharArray();
+
+	private static char nearestFormattingCode(int rgb) {
+		int r = (rgb >>> 16) & 255, g = (rgb >>> 8) & 255, b = rgb & 255;
+		int best = 15, bestDist = Integer.MAX_VALUE;
+		for (int i = 0; i < LEGACY_PALETTE.length; i++) {
+			int pr = (LEGACY_PALETTE[i] >>> 16) & 255;
+			int pg = (LEGACY_PALETTE[i] >>> 8) & 255;
+			int pb = LEGACY_PALETTE[i] & 255;
+			int d = (r - pr) * (r - pr) + (g - pg) * (g - pg) + (b - pb) * (b - pb);
+			if (d < bestDist) {
+				bestDist = d;
+				best = i;
+			}
+		}
+		return LEGACY_CODES[best];
+	}
+	//#endif
+
+	private static boolean hasExplicitColor(net.minecraft.network.chat.Component c, int depth) {
+		if (c == null || depth > 8) return false;
+		if (c.getStyle().getColor() != null) return true;
+		String raw = c.getString();
+		for (int i = 0; i + 1 < raw.length(); i++) {
+			if (raw.charAt(i) == '\u00a7') {
+				char code = Character.toLowerCase(raw.charAt(i + 1));
+				if ((code >= '0' && code <= '9') || (code >= 'a' && code <= 'f')) {
+					return true;
+				}
+			}
+		}
+		for (net.minecraft.network.chat.Component sibling : c.getSiblings()) {
+			if (hasExplicitColor(sibling, depth + 1)) return true;
+		}
+		return false;
+	}
+
+	private static String stripFormattingCodes(String s) {
+		StringBuilder sb = null;
+		for (int i = 0; i < s.length(); i++) {
+			if (s.charAt(i) == '\u00a7' && i + 1 < s.length()) {
+				if (sb == null) {
+					sb = new StringBuilder(s.length());
+					sb.append(s, 0, i);
+				}
+				i++;
+				continue;
+			}
+			if (sb != null) sb.append(s.charAt(i));
+		}
+		return sb == null ? s : sb.toString();
+	}
+
 	/** The wearer's badge spacer and its two-pixel gap. The draw path supplies the textured quad. */
 	public static net.minecraft.network.chat.MutableComponent arcticBadgeWithGap(java.util.UUID wearer, boolean tab) {
+		return arcticBadgeWithGap(wearer, tab, System.currentTimeMillis());
+	}
+
+	/** Quantized-time overload used by {@link NameTagDecor} so animated badges keep component caches steady. */
+	public static net.minecraft.network.chat.MutableComponent arcticBadgeWithGap(java.util.UUID wearer, boolean tab, long timeMs) {
 		int style = Badge.style(wearer);
 		int role = Badge.roleIndex(Badge.role(wearer));
+		int shine = Badge.shineFrame(wearer, timeMs);
 		//#if MC < 1.16
 		if (net.minecraft.client.Minecraft.getInstance().options.forceUnicodeFont) {
 			return literal("");
 		}
+		if (shine >= 0) {
+			return literal("\u00a7r" + Badge.zeroGlyph(style, role, tab) + Badge.shineGlyph(style, shine, tab) + "\u00a7r");
+		}
 		return literal("\u00a7r" + Badge.glyph(style, role, tab) + "\u00a7r");
 		//#else
+		if (shine >= 0) {
+			String text = new String(new char[] { (char) (BadgeTexture.ZERO_SPACER + role), (char) (BadgeTexture.SHINE_SPACER + shine) });
+			return literal(text).withStyle(badgeStyle(style, tab));
+		}
 		return literal(String.valueOf((char) (BadgeTexture.SPACER + role))).withStyle(badgeStyle(style, tab));
 		//#endif
 	}

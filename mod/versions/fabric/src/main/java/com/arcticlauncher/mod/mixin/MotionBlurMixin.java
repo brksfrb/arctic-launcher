@@ -44,7 +44,9 @@ abstract class MotionBlurMixin {
 			MotionBlurUniforms.reset();
 			return null;
 		}
-		//#if MC >= 26.3
+		//#if MC >= 26.4
+		String name = "motion_blur_smear_tri";
+		//#elif MC >= 26.3
 		String name = "motion_blur_smear";
 		//#else
 		String name = "motion_blur_smear_gl";
@@ -74,7 +76,11 @@ abstract class MotionBlurMixin {
 	@Inject(method = "applyPostEffects", at = @At("HEAD"))
 	private void arctic$blurNumbers(CallbackInfo ci) {
 		boolean capture = com.arcticlauncher.client.feature.HiresScreenshot.capturing();
+		//#if MC >= 26.4
+		Identifier blur = capture ? Identifier.fromNamespaceAndPath("arctic", "motion_blur_smear_tri") : arctic$blur();
+		//#else
 		Identifier blur = capture ? Identifier.fromNamespaceAndPath("arctic", "motion_blur_smear") : arctic$blur();
+		//#endif
 		if (blur == null || minecraft.player == null) {
 			return;
 		}

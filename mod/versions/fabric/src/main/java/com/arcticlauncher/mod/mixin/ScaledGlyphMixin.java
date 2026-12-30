@@ -21,8 +21,10 @@ abstract class ScaledGlyphMixin {
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Font;getGlyph(ILnet/minecraft/network/chat/Style;)Lnet/minecraft/client/gui/font/glyphs/BakedGlyph;"))
 	private BakedGlyph arctic$scaled(BakedGlyph original, int index, Style style, int codepoint) {
 		if (style.getFont() instanceof FontDescription.Resource font) {
+			int shine = BadgeTexture.shineSlot(codepoint, font.id());
+			if (shine >= 0) return BadgeTexture.shineQuad(shine);
 			int slot = BadgeTexture.slot(codepoint, font.id());
-			if (slot >= 0) return BadgeTexture.quad(slot);
+			if (slot >= 0) return BadgeTexture.isZeroAdvance(codepoint, font.id()) ? BadgeTexture.zeroQuad(slot) : BadgeTexture.quad(slot);
 		}
 		return ScaledInter.glyph(codepoint, style, original);
 	}

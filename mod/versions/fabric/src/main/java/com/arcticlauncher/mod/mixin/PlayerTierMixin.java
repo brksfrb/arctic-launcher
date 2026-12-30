@@ -44,29 +44,10 @@ abstract class PlayerTierMixin {
 		if (!(self instanceof AbstractClientPlayer)) {
 			return;
 		}
-		Player player = (Player) self;
 		Component name = cir.getReturnValue();
-		boolean changed = false;
-		if (ArcticClient.config().tierNametags) {
-			Tiers.Tag tag = ArcticClient.tiers().tag(player.getUUID(), player.getScoreboardName());
-			if (tag != null) {
-				name = Compat.empty().append(Compat.tierTag(tag)).append(name);
-				changed = true;
-			}
-		}
-		// Other players' ping, in front of everything else.
-		String ping = player == net.minecraft.client.Minecraft.getInstance().player ? null : PingTags.prefix(player.getUUID());
-		if (ping != null) {
-			name = Compat.empty().append(Compat.literal(ping)).append(name);
-			changed = true;
-		}
-		// The badge of other Arctic players, as in the player list.
-		if (com.arcticlauncher.client.feature.Badge.show(false, player.getUUID())) {
-			name = Compat.empty().append(Compat.arcticBadgeWithGap(player.getUUID(), false)).append(name);
-			changed = true;
-		}
-		if (changed) {
-			cir.setReturnValue(name);
+		Component decorated = NameTagDecor.decorate((Player) self, name);
+		if (decorated != name) {
+			cir.setReturnValue(decorated);
 		}
 	}
 }

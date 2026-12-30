@@ -89,7 +89,7 @@ abstract class GameMenuScreenMixin extends Screen {
 	@WrapWithCondition(method = "render", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/gui/screen/GameMenuScreen;renderBackground()V"))
 	private boolean arctic$dim(GameMenuScreen screen) {
-		if (ArcticClient.style() != Style.ARCTIC || screen.getClass() != GameMenuScreen.class) return true;
+		if (!ArcticClient.style().isArctic() || screen.getClass() != GameMenuScreen.class) return true;
 		LegacyHooks.menuGfx().fill(0, 0, width, height, 0x8C070E1B);
 		return false;
 	}
@@ -97,11 +97,11 @@ abstract class GameMenuScreenMixin extends Screen {
 	@WrapWithCondition(method = "render", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/gui/screen/GameMenuScreen;drawCenteredString(Lnet/minecraft/client/font/TextRenderer;Ljava/lang/String;III)V"))
 	private boolean arctic$heading(GameMenuScreen screen, TextRenderer font, String label, int cx, int y, int color) {
-		if (ArcticClient.style() != Style.ARCTIC || screen.getClass() != GameMenuScreen.class) return true;
+		if (!ArcticClient.style().isArctic() || screen.getClass() != GameMenuScreen.class) return true;
 		Gfx gfx = LegacyHooks.menuGfx();
 		boolean previous = gfx.menuText(Draw.TEST_MENU_FANCY);
 		try {
-			Draw.centered(gfx, label, cx, Math.max(y, height / 4 - 18), Style.D4.text, true);
+			Draw.centered(gfx, label, cx, Math.max(y, height / 4 - 18), ArcticClient.buttonStyle().text, true);
 		} finally {
 			gfx.menuText(previous);
 		}

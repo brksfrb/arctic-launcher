@@ -89,6 +89,24 @@ final class LegacyTextures {
 	private static final String[] GRAVE_KEYS = new String[GRAVE_CAP];
 	private static int graveCount;
 	private static final java.util.Map<String, Identifier> LIVE = new java.util.HashMap<String, Identifier>();
+	private static final Identifier[][] SHINE_IDS = new Identifier[Badge.STYLES.size()][BrandMark.SHINE_FRAMES];
+
+	static Identifier badgeShine(int style, int frame) {
+		int kind = Badge.normalize(style);
+		int f = Math.floorMod(frame, BrandMark.SHINE_FRAMES);
+		Identifier id = SHINE_IDS[kind][f];
+		if (id != null && LOADED.contains(id)) {
+			return id;
+		}
+		id = dyn("badge_shine_" + kind + "_" + f + "_" + (++badgeSeq));
+		int[] pixels = BrandMark.badgeShineMaster(kind, f);
+		BufferedImage image = new BufferedImage(BrandMark.SHINE_SIZE, BrandMark.SHINE_SIZE, BufferedImage.TYPE_INT_ARGB);
+		image.setRGB(0, 0, BrandMark.SHINE_SIZE, BrandMark.SHINE_SIZE, pixels, 0, BrandMark.SHINE_SIZE);
+		if (!register(id, image)) return null;
+		linear(id);
+		SHINE_IDS[kind][f] = id;
+		return id;
+	}
 
 	static Identifier badge(int style, int size, int role) {
 		int[] pixels = BrandMark.badgeReady(size, style, role, READY_SIZE);
@@ -235,6 +253,15 @@ final class LegacyTextures {
 		for (int i = 0; i < badgeCount; i++) {
 			badgeDrop(BADGE_IDS[i]);
 			BADGE_IDS[i] = null;
+		}
+		for (int s = 0; s < SHINE_IDS.length; s++) {
+			for (int f = 0; f < SHINE_IDS[s].length; f++) {
+				if (SHINE_IDS[s][f] != null) {
+					LOADED.remove(SHINE_IDS[s][f]);
+					freeBadge(SHINE_IDS[s][f]);
+					SHINE_IDS[s][f] = null;
+				}
+			}
 		}
 		badgeCount = 0;
 		badgeClock = 0;

@@ -10,6 +10,8 @@ public final class Style {
 	public final String description;
 	/** Replace the title screen and restyle vanilla widgets. */
 	public final boolean restyles;
+	/** True for Arctic's D4 glass menu chrome (and custom-accent variants of it). */
+	public final boolean menuChrome;
 
 	public final int accent;
 	public final int onAccent;
@@ -33,6 +35,7 @@ public final class Style {
 		name = b.name;
 		description = b.description;
 		restyles = b.restyles;
+		menuChrome = b.menuChrome;
 		accent = b.accent;
 		onAccent = b.onAccent;
 		skyTop = b.skyTop;
@@ -55,25 +58,26 @@ public final class Style {
 			.accent(0xFF7DD3FC, 0xFF06223A)
 			.sky(0xFF070E1C, 0xFF142845, 0x6038E1C8)
 			.mountains(0xFF1B3354, 0xFF0C182B)
-			.surfaces(0xE00C1626, 0x407DD3FC, 0xB0182A42, 0xD8244063, 0x80111B2A, 0xC00A1422)
-			.ink(0xFFEAF4FF, 0xFF8FA6BF, 0x900A1422)
+			.surfaces(0xA40B1525, 0x5288D8FC, 0x7A15273E, 0xAD213D60, 0x580E1828, 0x8A08111F)
+			.ink(0xFFEAF4FF, 0xFF93B0CA, 0x840A1422)
 			.build();
 
-	/** Arctic menu chrome shared by the catalog, editor and native title/pause controls. */
+	/** Arctic frosted glass menu chrome shared by the catalog, editor and native title/pause controls. */
 	public static final Style D4 = new Builder("arctic", "Arctic", "mods.style.arctic.description") // i18n-ignore
+			.menuChrome(true)
 			.accent(0xFF7BD0F4, 0xFF061523)
 			.sky(ARCTIC.skyTop, ARCTIC.skyBottom, ARCTIC.aurora)
 			.mountains(ARCTIC.mountainsBack, ARCTIC.mountainsFront)
-			.surfaces(0xE60F1929, 0x737BD0F4, 0xFF152236, 0xFF223B50, 0xFF111B29, 0xB80B1524)
-			.ink(0xFFE7F1FF, 0xFF8CA9C6, ARCTIC.hud)
+			.surfaces(0x9C0A1322, 0x5E8AD6FA, 0x7C13233A, 0xAC1E3A5C, 0x540D1626, 0x8E08111E)
+			.ink(0xFFECF6FF, 0xFF95B3CE, ARCTIC.hud)
 			.build();
 
 	public static final Style AURORA = new Builder("aurora", "Aurora", "mods.style.aurora.description") // i18n-ignore
 			.accent(0xFF86EFAC, 0xFF0B2A18)
 			.sky(0xFF0B0A1C, 0xFF231A45, 0x5886EFAC)
 			.mountains(0xFF2A2350, 0xFF151130)
-			.surfaces(0xE0120F26, 0x4086EFAC, 0xB0221C42, 0xD8322963, 0x8016132A, 0xC00E0B20)
-			.ink(0xFFF1EEFF, 0xFFA69CC8, 0x900E0B20)
+			.surfaces(0xA4100E24, 0x5286EFAC, 0x7A1E193C, 0xAA2F265C, 0x56141128, 0x8A0B091B)
+			.ink(0xFFF1EEFF, 0xFFA9A0CC, 0x840E0B20)
 			.build();
 
 	public static final Style CLASSIC = new Builder("classic", "Classic", "mods.style.classic.description") // i18n-ignore
@@ -95,6 +99,38 @@ public final class Style {
 
 	public static final Style[] ALL = {ARCTIC, AURORA, CLASSIC, VANILLA};
 
+	/** Whether this style belongs to the Arctic family (supports glass menu chrome). */
+	public boolean isArctic() {
+		return "arctic".equals(id);
+	}
+
+	/** Derive a copy of this style with a custom accent color (0 restores default). */
+	public Style withAccent(int rgb) {
+		if ((rgb & 0x00FFFFFF) == 0) {
+			return this;
+		}
+		int solid = 0xFF000000 | (rgb & 0x00FFFFFF);
+		int tintedBorder = restyles ? (border & 0xFF000000) | (solid & 0x00FFFFFF) : border;
+		int tintedAurora = (aurora & 0xFF000000) | (solid & 0x00FFFFFF);
+		return new Builder(id, name, description)
+				.restyles(restyles)
+				.menuChrome(menuChrome)
+				.accent(solid, contrastInk(solid))
+				.sky(skyTop, skyBottom, tintedAurora)
+				.mountains(mountainsBack, mountainsFront)
+				.surfaces(panel, tintedBorder, button, buttonHover, buttonOff, field)
+				.ink(text, muted, hud)
+				.build();
+	}
+
+	private static int contrastInk(int argb) {
+		int r = (argb >> 16) & 0xFF;
+		int g = (argb >> 8) & 0xFF;
+		int b = argb & 0xFF;
+		double luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+		return luminance >= 145.0 ? 0xFF061523 : 0xFFF5FAFF;
+	}
+
 	public static Style byId(String id) {
 		for (Style s : ALL) {
 			if (s.id.equals(id)) {
@@ -109,6 +145,7 @@ public final class Style {
 		final String name;
 		final String description;
 		boolean restyles = true;
+		boolean menuChrome = false;
 		int accent;
 		int onAccent;
 		int skyTop;
@@ -134,6 +171,11 @@ public final class Style {
 
 		Builder restyles(boolean on) {
 			restyles = on;
+			return this;
+		}
+
+		Builder menuChrome(boolean on) {
+			menuChrome = on;
 			return this;
 		}
 

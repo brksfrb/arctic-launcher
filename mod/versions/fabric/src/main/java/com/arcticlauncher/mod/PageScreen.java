@@ -1,5 +1,6 @@
 package com.arcticlauncher.mod;
 
+import com.arcticlauncher.client.feature.TitlePanorama;
 import com.arcticlauncher.client.ui.Page;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -67,7 +68,22 @@ public final class PageScreen extends Screen {
 	public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
 	//#endif
 		// Pages with their own backdrop draw it with the rest.
-		if (!page.ownBackground() && page.dimWorld()) {
+		if (page.ownBackground()) {
+			//#if MC >= 1.20.6
+			if (page.arcticMenu() && TitlePanorama.showBehindMenus()) {
+				//#if MC >= 26.4
+				super.extractPanorama(g);
+				//#else
+				super.extractPanorama(g, delta);
+				//#endif
+				//#if MC >= 26.1
+				if (Compat.screen() == this && !VulkanCompat.ACTIVE) extractBlurredBackground(g);
+				//#endif
+			}
+			//#endif
+			return;
+		}
+		if (page.dimWorld()) {
 			if (page.arcticMenu()) {
 				//#if MC >= 26.1
 				if (Compat.screen() == this && !VulkanCompat.ACTIVE) extractBlurredBackground(g);

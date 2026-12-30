@@ -14,9 +14,9 @@ import java.util.List;
 import com.arcticlauncher.client.Lang;
 /** Arctic's title screen, in place of Minecraft's. */
 public final class TitleMenu extends Page {
-	private static final int BUTTON_W = 200;
-	private static final int BUTTON_H = 20;
-	private static final int GAP = 4;
+	private static final int BUTTON_W = 220;
+	private static final int BUTTON_H = 22;
+	private static final int GAP = 5;
 
 	/** The buttons as laid out before the player's changes, for the Menu Editor. */
 	private final List<MenuButton> laidOut = new ArrayList<MenuButton>();

@@ -89,6 +89,22 @@ public final class Backdrop {
 		}
 	}
 
+	/** Soft frosted gradient over a spinning panorama behind menus so glass panels stay crisp. */
+	public static void veil(Gfx g, Style s) {
+		drawVeil(g, s, 0.55f, 0.44f, 0.62f);
+	}
+
+	/** Atmospheric glass wash over a blurred live world behind in-game menus. */
+	public static void worldVeil(Gfx g, Style s) {
+		drawVeil(g, s, 0.45f, 0.34f, 0.50f);
+	}
+
+	private static void drawVeil(Gfx g, Style s, float darkMix, float topAlpha, float bottomAlpha) {
+		int top = Draw.alpha(Draw.mix(s.skyTop, 0xFF060D1A, darkMix), topAlpha);
+		int bottom = Draw.alpha(Draw.mix(s.skyBottom, 0xFF081222, darkMix), bottomAlpha);
+		g.gradient(0, 0, g.width(), g.height(), top, bottom);
+	}
+
 	private static void snow(Gfx g, int w, int h, double t) {
 		for (int i = 0; i < FLAKES; i++) {
 			double speed = 6 + rand(i + 100) * 14;

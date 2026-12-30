@@ -5,6 +5,7 @@ import com.arcticlauncher.client.Lang;
 import com.arcticlauncher.client.account.AccountSwitcher;
 import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
+import com.arcticlauncher.client.style.Skin;
 import com.arcticlauncher.client.style.Style;
 import com.arcticlauncher.client.ui.Button;
 import com.arcticlauncher.client.ui.TextField;
@@ -59,10 +60,7 @@ final class AccountPage implements MenuTab {
 
 		@Override
 		protected void draw(Gfx g, Style s, int mx, int my, float dt) {
-			super.draw(g, s, mx, my, dt);
-			if (playing) {
-				Draw.outline(g, x, y, x + w, y + h, 1, s.accent);
-			}
+			Skin.card(g, s, x, y, w, h, hover, playing);
 			int hy = y + (h - HEAD) / 2;
 			if (head != null) {
 				g.texture(head, x + 5, hy, HEAD, HEAD, 0, 0, 8, 8, 8, 8);

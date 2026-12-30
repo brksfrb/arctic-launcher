@@ -27,7 +27,7 @@ abstract class NativeButton13Mixin {
 		Object screen = Compat.screen();
 		Button button = (Button) (Object) this;
 		if (!button.visible) return;
-		if (ArcticClient.style() != Style.ARCTIC || screen == null
+		if (!ArcticClient.style().isArctic() || screen == null
 				|| screen.getClass() != TitleScreen.class && screen.getClass() != PauseScreen.class) {
 			arctic$resized(button, mx, my, ci);
 			return;

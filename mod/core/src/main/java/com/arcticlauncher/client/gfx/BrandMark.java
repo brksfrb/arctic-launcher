@@ -10,6 +10,9 @@ public final class BrandMark {
 	private static final int SS = 4;
 	/** Official icon.png / badge.png size; in-game badges are Lanczos-3 downscaled from this master. */
 	public static final int MASTER_SIZE = 256;
+	/** Shared diagonal white shine overlay frames and resolution (constant GPU memory across all players). */
+	public static final int SHINE_FRAMES = 12;
+	public static final int SHINE_SIZE = 64;
 	private static final int TILE_SAMPLES = 8;
 	private static final float TILE_MARK = .72f;
 	/** Pale ice fill from the official badge_ice_tile.png. */
@@ -24,6 +27,8 @@ public final class BrandMark {
 	private static final float[][] CORE = new float[6][2];
 	private static final float[] SIN = new float[6], COS = new float[6];
 	private static final Map<Integer, int[]> MASTERS = new ConcurrentHashMap<Integer, int[]>();
+	private static final Map<Integer, int[]> SHINE_MASKS = new ConcurrentHashMap<Integer, int[]>();
+	private static final Map<Integer, int[]> SHINE_MASTERS = new ConcurrentHashMap<Integer, int[]>();
 	/** Small cap: unique (style, role, size) rasters kept on the render path. */
 	public static final int RASTER_CACHE_CAP = 64;
 	private static final int LANCZOS_A = 3;
@@ -76,6 +81,41 @@ public final class BrandMark {
 		return MASTERS.computeIfAbsent(kind * Badge.COLORS.length + color, key -> {
 			int[] official = styleMaster(kind);
 			return color == 0 ? official : shiftMaster(official, Badge.COLORS[color]);
+		});
+	}
+
+	/**
+	 * Shared white diagonal shine overlay frame ({@code 0..SHINE_FRAMES-1}) masked by style alpha.
+	 * Independent of role and player count (at most {@code 3 × 12 = 36} tiny textures in memory).
+	 */
+	public static int[] badgeShineMaster(int style, int frame) {
+		int kind = Badge.normalize(style);
+		int f = Math.floorMod(frame, SHINE_FRAMES);
+		return SHINE_MASTERS.computeIfAbsent(kind * SHINE_FRAMES + f, key -> {
+			int[] mask = SHINE_MASKS.computeIfAbsent(kind, k -> downscaleBox(styleMaster(k), MASTER_SIZE, SHINE_SIZE));
+			int[] out = new int[SHINE_SIZE * SHINE_SIZE];
+			// Sweep smoothly from (-1.15) to (+1.15) along u+v with a wrap pause at both ends.
+			float center = -1.15f + (f / (float) (SHINE_FRAMES - 1)) * 2.30f;
+			float halfWidth = 0.36f;
+			for (int y = 0; y < SHINE_SIZE; y++) {
+				float v = (y + 0.5f) / SHINE_SIZE - 0.5f;
+				for (int x = 0; x < SHINE_SIZE; x++) {
+					int mAlpha = (mask[y * SHINE_SIZE + x] >>> 24) & 255;
+					if (mAlpha == 0) {
+						continue;
+					}
+					float u = (x + 0.5f) / SHINE_SIZE - 0.5f;
+					float dist = Math.abs((u + v) - center) / halfWidth;
+					if (dist >= 1f) {
+						continue;
+					}
+					float t = 1f - dist;
+					float band = t * t * (3f - 2f * t);
+					int alpha = Math.min(255, Math.round(band * 0.85f * mAlpha));
+					out[y * SHINE_SIZE + x] = (alpha << 24) | 0xFFFFFF;
+				}
+			}
+			return out;
 		});
 	}
 

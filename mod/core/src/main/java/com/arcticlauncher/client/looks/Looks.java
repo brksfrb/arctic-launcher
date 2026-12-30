@@ -162,6 +162,8 @@ public final class Looks {
 	private volatile List<Preset> presets = Collections.emptyList();
 	/** Playback speed (frames a second) of preset capes, by texture hash. */
 	private volatile java.util.Map<String, Integer> capeFps = Collections.emptyMap();
+	/** Session-only skin override when playing without an Arctic account session. */
+	private volatile Look localSkin;
 
 	private volatile boolean shareServer;
 
@@ -606,12 +608,16 @@ public final class Looks {
 			return look == null ? new Look(null, false, previewCape ? capeTrying : null, trying, true, now,
 					tryFits != null ? tryFits : java.util.Collections.<String, Fit>emptyMap())
 					: new Look(look.skin, look.slim, previewCape ? capeTrying : look.cape, trying, look.arctic, look.fetched,
-							tryFits != null ? tryFits : look.fits, look.badgeStyle, look.badgeRole);
+							tryFits != null ? tryFits : look.fits, look.badgeStyle, look.badgeRole, look.nametag);
 		}
 		if (previewCape) {
 			return look == null ? new Look(null, false, capeTrying,
 					java.util.Collections.<String>emptyList(), true, now)
-					: new Look(look.skin, look.slim, capeTrying, look.cosmetics, look.arctic, look.fetched, look.fits, look.badgeStyle, look.badgeRole);
+					: new Look(look.skin, look.slim, capeTrying, look.cosmetics, look.arctic, look.fetched, look.fits,
+							look.badgeStyle, look.badgeRole, look.nametag);
+		}
+		if (mine && localSkin != null && token == null) {
+			return localSkin;
 		}
 		return look == null || (!mine && !look.arctic) || look.isEmpty() ? null : look;
 	}
@@ -633,7 +639,8 @@ public final class Looks {
 		}
 		return look == null
 				? new Look(null, false, hash, java.util.Collections.<String>emptyList(), false, System.currentTimeMillis())
-				: new Look(look.skin, look.slim, hash, look.cosmetics, look.arctic, look.fetched, look.fits, look.badgeStyle, look.badgeRole);
+				: new Look(look.skin, look.slim, hash, look.cosmetics, look.arctic, look.fetched, look.fits,
+						look.badgeStyle, look.badgeRole, look.nametag);
 	}
 
 	/** A cape from somewhere other than Arctic's server (OptiFine's): registered, never downloaded from the server. */
@@ -677,6 +684,30 @@ public final class Looks {
 			refresh(player);
 		}
 		return look == null ? 0 : look.badgeStyle;
+	}
+
+	/** Custom nametag & badge animation style for an Arctic player, defaulting to {@link NametagStyle#DEFAULT}. */
+	public NametagStyle nametag(UUID player) {
+		if (player == null || !config.customNametags) return NametagStyle.DEFAULT;
+		if (config.streamerMode && player.equals(platform.worldPlayerId())) return NametagStyle.DEFAULT;
+		Look look = cached(player);
+		if (look == null) {
+			want(player);
+			return NametagStyle.DEFAULT;
+		}
+		if (System.currentTimeMillis() - look.fetched > TimeUnit.SECONDS.toMillis(20)) {
+			refresh(player);
+		}
+		return !look.arctic && !isMe(player) ? NametagStyle.DEFAULT : look.nametag;
+	}
+
+	/** Cache-only nametag read for render paths that must not enqueue new lookups (e.g. player list). */
+	public NametagStyle peekNametag(UUID player) {
+		if (player == null || !config.customNametags) return NametagStyle.DEFAULT;
+		if (config.streamerMode && player.equals(platform.worldPlayerId())) return NametagStyle.DEFAULT;
+		Look look = cached(player);
+		if (look == null || (!look.arctic && !isMe(player))) return NametagStyle.DEFAULT;
+		return look.nametag;
 	}
 
 	/** Whether this player is on Arctic by the cache alone. Never queues a lookup (for rows drawn every frame that must not cause traffic). */
@@ -730,6 +761,9 @@ public final class Looks {
 		listed = null;
 		waitingForLauncher = false;
 		token = Looks.isToken(newToken) ? newToken : null;
+		if (token != null) {
+			localSkin = null;
+		}
 		ownLookRetryAt = 0;
 		playingAs = null;
 		lastCheckIn = 0;
@@ -960,7 +994,7 @@ public final class Looks {
 						hasRollback = false;
 						rollback = null;
 					}
-					String why = problem(t);
+					String why = edit.setsNametag() ? nametagProblem(t) : problem(t);
 					try {
 						want(me);
 					} finally {
@@ -1019,6 +1053,30 @@ public final class Looks {
 	private void fail(String message) {
 		failure = new Failure(message, failures.incrementAndGet());
 		version.incrementAndGet();
+	}
+
+	/** Validation/entitlement error formatter tolerant of HTTP 403 custom messages on nametag updates. */
+	static String nametagProblem(Throwable t) {
+		if (t instanceof Http.Failed) {
+			int status = ((Http.Failed) t).status;
+			if (status == 403) {
+				String said = t.getMessage();
+				if (said != null && !said.startsWith("HTTP ") && said.length() <= 120) {
+					return sanitizeServerMessage(said);
+				}
+			}
+		}
+		return problem(t);
+	}
+
+	private static String sanitizeServerMessage(String said) {
+		StringBuilder plain = new StringBuilder();
+		for (int i = 0; i < said.length(); i++) {
+			char c = said.charAt(i);
+			plain.append(c >= ' ' && c != '\u007f' && c != '\u00a7' ? c : ' ');
+		}
+		String clean = plain.toString().trim();
+		return clean.isEmpty() ? Lang.t("looks.couldnt_save_your_look") : clean;
 	}
 
 	/** Why a save failed, for the player: never the request itself (which carries the sign-in). */
@@ -1360,7 +1418,7 @@ public final class Looks {
 		Look old = players.get(player);
 		Long seen = arcticSeen.get(player);
 		if (old != null && old.arctic && seen != null && now - seen < ARCTIC_GRACE_MS) {
-			return new Look(old.skin, old.slim, old.cape, old.cosmetics, true, now, old.fits, old.badgeStyle, old.badgeRole);
+			return new Look(old.skin, old.slim, old.cape, old.cosmetics, true, now, old.fits, old.badgeStyle, old.badgeRole, old.nametag);
 		}
 		arcticSeen.remove(player);
 		return fresh;
@@ -1380,7 +1438,8 @@ public final class Looks {
 		JsonElement arctic = o.get("arctic");
 		boolean onArctic = arctic != null && arctic.isJsonPrimitive() && arctic.getAsJsonPrimitive().isBoolean() && arctic.getAsBoolean();
 		return new Look(skin, "slim".equals(stringField(o, "model")), cape, Cosmetics.worn(o.get("cosmetics")), onArctic, now,
-				Fit.parse(o.get("fit")), parseBadgeStyle(o.get("badge_style")), stringField(o, "badge_role"));
+				Fit.parse(o.get("fit")), parseBadgeStyle(o.get("badge_style")), stringField(o, "badge_role"),
+				NametagStyle.parse(o.get("nametag")));
 	}
 
 	/** Only integer JSON numbers are styles: strings, fractions and huge numbers use the default. */
@@ -1533,9 +1592,148 @@ public final class Looks {
 		return presets;
 	}
 
+	/** Whether {@code id} is an offline (name-derived v3) UUID. */
+	public static boolean isOfflineUuid(UUID id) {
+		return id != null && id.version() == 3;
+	}
+
+	/** Whether {@code png} is 64x64 or 64x32 (accepted by Mojang's skin API). */
+	public static boolean isStandardSkinSize(byte[] png) {
+		return MojangSkin.isMojangSize(png);
+	}
+
+	/** Auto-detect whether the current Minecraft session is an offline account (vs Microsoft). */
+	public boolean isOfflineAccount() {
+		UUID id = ownId();
+		com.arcticlauncher.client.account.AccountSwitcher switcher = com.arcticlauncher.client.ArcticClient.accounts();
+		if (switcher != null && switcher.available()) {
+			String current = platform.playerName();
+			if (current != null && id != null) {
+				UUID offlineId = UUID.nameUUIDFromBytes(("OfflinePlayer:" + current).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+				for (com.arcticlauncher.client.account.AccountSwitcher.Entry e : switcher.accounts()) {
+					if (e.name.equalsIgnoreCase(current) && id.equals(offlineId) != e.microsoft) {
+						return !e.microsoft;
+					}
+				}
+			}
+		}
+		return platform.offlineSession() || isOfflineUuid(id);
+	}
+
+	/**
+	 * Auto-detect account type and apply {@code png} accordingly:
+	 * via launcher bridge when available, Arctic look + Mojang sync for standalone Microsoft
+	 * (standard 64px skins), or Arctic look / local session fallback for offline accounts.
+	 */
+	public void applySkinForActiveAccount(final String name, final byte[] png, final boolean slim,
+			final LauncherSkins library) {
+		final LookEdit edit = LookEdit.skinPng(png, slim);
+		if (library != null && library.available()) {
+			library.add(name, png, slim, new LauncherSkins.Added() {
+				@Override
+				public void done(boolean inLibrary) {
+					if (inLibrary) {
+						studio().remember(DollStudio.hashOf(png), png);
+						if (signedIn()) {
+							showMeanwhile(LookEdit.skin(DollStudio.hashOf(png), slim));
+						} else {
+							applyLocalSkin(png, slim);
+						}
+					} else {
+						applyDirectlyForAccount(edit, png, slim);
+					}
+				}
+
+				@Override
+				public void refused(String why) {
+					failed(Lang.t("looks.couldnt_save") + why);
+				}
+			});
+			return;
+		}
+		applyDirectlyForAccount(edit, png, slim);
+	}
+
+	private void applyDirectlyForAccount(LookEdit edit, final byte[] png, final boolean slim) {
+		if (signedIn()) {
+			apply(edit);
+		} else {
+			applyLocalSkin(png, slim);
+		}
+		if (isOfflineAccount()) {
+			return;
+		}
+		final String mcToken = platform.minecraftAccessToken();
+		if (mcToken == null || !isStandardSkinSize(png)) {
+			return;
+		}
+		worker.execute(new Runnable() {
+			@Override
+			public void run() {
+				try {
+					MojangSkin.upload(mcToken, png, slim);
+					studio().invalidateOwnMojangSkin();
+					setBusy(false, Lang.t("looks.skin_synced_minecraft"));
+				} catch (Exception e) {
+					survive(e, "mojang skin upload"); // i18n-ignore
+					fail(Lang.t("looks.couldnt_change_your_skin"));
+				}
+			}
+		});
+	}
+
+	/** Apply a local PNG skin for this session when running without an Arctic sign-in token. */
+	public void applyLocalSkin(byte[] png, boolean slim) {
+		if (png == null) {
+			return;
+		}
+		String hash = DollStudio.hashOf(png);
+		studio().remember(hash, png);
+		platform.registerTexture(hash, SkinFormat.modern(png), false);
+		UUID me = ownId();
+		Look base = myLook();
+		Look next = LookEdit.skin(hash, slim).applyTo(base, System.currentTimeMillis());
+		localSkin = next;
+		if (me != null) {
+			players.put(me, next);
+		}
+		version.incrementAndGet();
+		setBusy(false, Lang.t("looks.local_session_skin"));
+	}
+
+	/** Switch Classic vs Slim arms on a local session skin. */
+	public void setLocalArmModel(boolean slim) {
+		Look cur = localSkin;
+		if (cur == null || cur.skin == null) {
+			return;
+		}
+		UUID me = ownId();
+		Look next = LookEdit.skin(cur.skin, slim).applyTo(cur, System.currentTimeMillis());
+		localSkin = next;
+		if (me != null) {
+			players.put(me, next);
+		}
+		version.incrementAndGet();
+	}
+
+	/** Clear the local session skin override and revert to the account's default skin. */
+	public void clearLocalSkin() {
+		localSkin = null;
+		UUID me = ownId();
+		if (me != null) {
+			players.remove(me);
+			want(me);
+		}
+		version.incrementAndGet();
+	}
+
 	/** The local player's look (from the lookup cache). */
 	public Look myLook() {
-		return players.get(platform.playerId());
+		Look cached = players.get(platform.playerId());
+		if (cached != null) {
+			return cached;
+		}
+		return token == null ? localSkin : null;
 	}
 
 	/** Load presets; sign in through Mojang if the launcher gave no session. */
@@ -1665,6 +1863,11 @@ public final class Looks {
 
 	/** {@link #putLook} cape argument: keep the current cape. */
 	private static final String KEEP_CAPE = "\u0000keep";
+
+	/** Save or clear the player's custom nametag & badge animation via {@code PUT /v1/look}. */
+	public void wearNametag(final NametagStyle style) {
+		apply(LookEdit.nametag(style));
+	}
 
 	/** Publish the chosen badge through the same authenticated looks API as capes and cosmetics. */
 	public void wearBadgeStyle(final int style) {

@@ -77,7 +77,7 @@ public final class ArcticButton {
 	public static void addActions(net.minecraft.client.gui.screens.Screen screen, java.util.function.Consumer<Button> add) {
 		add.accept(create());
 		if (screen instanceof TitleScreen && MenuCustomizer.showPencil()) add.accept(createEdit(screen));
-		if (screen.getClass() == TitleScreen.class && ArcticClient.style() == Style.ARCTIC) {
+		if (screen.getClass() == TitleScreen.class && ArcticClient.style().isArctic()) {
 			if (ArcticClient.platform().hasFeatures()) {
 				Button hud = create(Lang.t("mods.edit_hud"), () -> ArcticClient.platform().openPage(new com.arcticlauncher.client.menu.HudEditor()));
 				TITLE_CORNERS.put(hud, 1);
@@ -163,7 +163,7 @@ public final class ArcticButton {
 		for (Button button : ours) {
 			if (screen instanceof PauseScreen && MAIN.contains(button)) {
 				// D4 puts Arctic next to Options; otherwise (or when that row is taken) a full-width row.
-				if (ArcticClient.style() == Style.ARCTIC && screen.getClass() == PauseScreen.class) {
+				if (ArcticClient.style().isArctic() && screen.getClass() == PauseScreen.class) {
 					Compat.visible(button, true);
 					if (centerPauseAction(screen, button, placed)) {
 						placed.add(button);

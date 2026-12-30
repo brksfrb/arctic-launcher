@@ -85,7 +85,7 @@ public final class Popup extends Widget {
 	@Override
 	protected void draw(Gfx g, Style s, int mx, int my, float dt) {
 		// The Arctic menu's panel: its rounding and thin border, solid so the rows under it don't show through.
-		boolean d4 = s == Style.D4;
+		boolean d4 = s.menuChrome;
 		int radius = d4 ? 2 : 3;
 		Draw.round(g, x + 1, y + 2, x + w + 1, y + h + 2, radius, 0x60000000);
 		Draw.round(g, x, y, x + w, y + h, radius, d4 ? 0xFF0F1929 : 0xF0000000 | (s.panel & 0xFFFFFF));

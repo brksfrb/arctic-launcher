@@ -38,7 +38,7 @@ abstract class ImageButtonMixin {
 	private void arctic$icon(int mx, int my, float delta, CallbackInfo ci) {
 	//#endif
 		Object screen = Compat.screen();
-		if (ArcticClient.style() != Style.ARCTIC || screen == null || screen.getClass() != TitleScreen.class) return;
+		if (!ArcticClient.style().isArctic() || screen == null || screen.getClass() != TitleScreen.class) return;
 		AbstractWidget button = (AbstractWidget) (Object) this;
 		if (!button.visible) return;
 		Object label = Compat.label(button);
