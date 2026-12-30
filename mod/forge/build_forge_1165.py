@@ -163,6 +163,92 @@ def compose_named_to_srg(tiny_path: Path, mcp_zip: Path, out_tiny: Path):
     out_tiny.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
+def replace_utf8(class_bytes, old, new):
+    """Replace one UTF-8 constant-pool entry. Mixin selectors are plain UTF-8 strings."""
+    if class_bytes[:4] != b"\xca\xfe\xba\xbe":
+        raise ValueError("not a class file")
+    old_b, new_b = old.encode("utf-8"), new.encode("utf-8")
+    count = int.from_bytes(class_bytes[8:10], "big")
+    i = 10
+    idx = 1
+    out = bytearray(class_bytes[:10])
+    replaced = 0
+    while idx < count:
+        tag = class_bytes[i]
+        start = i
+        i += 1
+        if tag == 1:
+            length = int.from_bytes(class_bytes[i:i + 2], "big")
+            data = class_bytes[i + 2:i + 2 + length]
+            i += 2 + length
+            if data == old_b:
+                out.append(1)
+                out += len(new_b).to_bytes(2, "big")
+                out += new_b
+                replaced += 1
+            else:
+                out += class_bytes[start:i]
+        elif tag in (7, 8, 16, 19, 20):
+            i += 2
+            out += class_bytes[start:i]
+        elif tag in (15,):
+            i += 3
+            out += class_bytes[start:i]
+        elif tag in (3, 4, 9, 10, 11, 12, 17, 18):
+            i += 4
+            out += class_bytes[start:i]
+        elif tag in (5, 6):
+            i += 8
+            out += class_bytes[start:i]
+            idx += 1
+        else:
+            raise ValueError(f"unknown constant pool tag {tag}")
+        idx += 1
+    out += class_bytes[i:]
+    if replaced == 0:
+        raise ValueError(f"UTF-8 constant not found: {old}")
+    return bytes(out)
+
+
+# Remapped Fabric selectors -> the names Forge 36.2.34 actually has after recompiling patched classes.
+FORGE_1165_SELECTORS = {
+    "com/arcticlauncher/mod/mixin/EnchantTooltipNbtMixin.class": [
+        (
+            "func_222123_a_(Ljava/util/List;Lnet/minecraft/nbt/CompoundNBT;Lnet/minecraft/enchantment/Enchantment;)V",
+            "lambda$appendEnchantmentNames$7",
+        ),
+    ],
+    "com/arcticlauncher/mod/mixin/ScreenshotMixin.class": [
+        (
+            "func_228049_a_(Lnet/minecraft/client/renderer/texture/NativeImage;Ljava/io/File;Ljava/util/function/Consumer;)V",
+            "lambda$_grab$2",
+        ),
+    ],
+    "com/arcticlauncher/mod/mixin/SkyFogOldMixin.class": [
+        (
+            "func_228372_a_(Lnet/minecraft/client/renderer/ActiveRenderInfo;Lnet/minecraft/client/renderer/FogRenderer$FogType;FZ)V",
+            "setupFog(Lnet/minecraft/client/renderer/ActiveRenderInfo;Lnet/minecraft/client/renderer/FogRenderer$FogType;FZF)V",
+        ),
+    ],
+}
+
+
+def retarget_forge_1165_mixins(name, data):
+    """Point Forge 1.16.5 mixins at the methods Forge's binpatcher actually left in the class.
+
+    Forge recompiles patched classes, so vanilla SRG lambda names disappear and some
+    methods move to a new overload. Fabric keeps the original selectors.
+    """
+    if name == "arctic.mixins.json":
+        text = data.decode("utf-8")
+        if '"minVersion"' not in text:
+            text = text.replace('"required": true,', '"required": true,\n\t"minVersion": "0.8",', 1)
+        return text.encode("utf-8")
+    for old, new in FORGE_1165_SELECTORS.get(name, ()):
+        data = replace_utf8(data, old, new)
+    return data
+
+
 def compile_java(sources, out: Path, cp):
     out.mkdir(parents=True, exist_ok=True)
     sep = ";" if sys.platform == "win32" else ":"
@@ -234,7 +320,7 @@ def build():
             for info in src.infolist():
                 if info.filename == "fabric.mod.json" or info.filename.startswith("META-INF/"):
                     continue
-                add(info.filename, src.read(info))
+                add(info.filename, retarget_forge_1165_mixins(info.filename, src.read(info)))
         for path in sorted(shim_classes.rglob("*.class")):
             add(path.relative_to(shim_classes).as_posix(), path.read_bytes())
         with zipfile.ZipFile(extras_jar) as src:

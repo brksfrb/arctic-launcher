@@ -28,7 +28,7 @@ class SelectTargets(unittest.TestCase):
         self.assertEqual(build.select(TARGETS, ["26.4.1"]), {"26.4.1"})
 
     def test_forge_changes_select_forge(self):
-        self.assertEqual(select_targets.select(TARGETS, ["mod/forge/build_forge.py"]), "26.2 1.8.9 forge-1.8.9")
+        self.assertEqual(select_targets.select(TARGETS, ["mod/forge/build_forge.py"]), "26.2 1.8.9 forge-1.8.9 forge-1.16.5")
 
     def test_unknown_version_is_an_error(self):
         with self.assertRaises(SystemExit):
