@@ -1193,5 +1193,7 @@
   "mods.show_nametag_animations": "Анимации тега",
   "mods.show_nametag_animations_hint": "Анимировать блик, пульс, волну и радугу на именах",
   "mods.keep_team_nametag_colors": "Сохранять цвета команд",
-  "mods.keep_team_nametag_colors_hint": "Не перекрывать цвета команд в BedWars, SkyWars и SMP"
+  "mods.keep_team_nametag_colors_hint": "Не перекрывать цвета команд в BedWars, SkyWars и SMP",
+  "mods.paperdoll_only_moving": "Только при движении",
+  "mods.paperdoll_only_moving_description": "Скрывает куклу в покое и показывает при движении, как в Bedrock."
 }

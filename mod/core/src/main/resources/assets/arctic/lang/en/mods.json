@@ -1193,5 +1193,7 @@
   "mods.show_nametag_animations": "Nametag animations",
   "mods.show_nametag_animations_hint": "Animate shine, pulse, wave, and rainbow nametags",
   "mods.keep_team_nametag_colors": "Keep server team colors",
-  "mods.keep_team_nametag_colors_hint": "Preserve BedWars, SkyWars, and SMP team colors on player names"
+  "mods.keep_team_nametag_colors_hint": "Preserve BedWars, SkyWars, and SMP team colors on player names",
+  "mods.paperdoll_only_moving": "Only while moving",
+  "mods.paperdoll_only_moving_description": "Hide the paper doll when standing still and show it while moving, like Bedrock."
 }

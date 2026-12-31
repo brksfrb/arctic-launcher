@@ -1193,5 +1193,7 @@
   "mods.show_nametag_animations": "ネームタグアニメーション",
   "mods.show_nametag_animations_hint": "シャイン・パルス・ウェーブ・レインボーをアニメーション表示",
   "mods.keep_team_nametag_colors": "サーバーのチーム色を維持",
-  "mods.keep_team_nametag_colors_hint": "BedWars や SkyWars などのチーム色を上書きせず保持"
+  "mods.keep_team_nametag_colors_hint": "BedWars や SkyWars などのチーム色を上書きせず保持",
+  "mods.paperdoll_only_moving": "移動中のみ表示",
+  "mods.paperdoll_only_moving_description": "Bedrockのように静止時は非表示にし、移動中のみ表示します。"
 }

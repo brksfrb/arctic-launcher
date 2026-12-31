@@ -72,7 +72,7 @@ final class ModCatalog {
 		widgets("mods.hud_group.pvp", "cps", "keystrokes", "armor", "effects", "arrows", "items", "held", "pearl", "blocking", "falldamage", "target");
 		widgets("mods.hud_group.world", "coords", "direction", "speed", "biome", "light", "chunk", "day", "worldtime", "clock", "date", "compass",
 				"minimap", "death", "stopwatch", "aimed", "horse");
-		widgets("mods.hud_group.pvp", "cooldowns");
+		widgets("mods.hud_group.pvp", "cooldowns", "paperdoll");
 	}
 
 	/** Captures listed in the title background picker (newest first). */
@@ -305,6 +305,9 @@ final class ModCatalog {
 							f.toggle(Lang.t("mods.watermark_in_game"), Lang.t("mods.watermark_in_game_description"), () -> c.watermarkInGame, on -> c.watermarkInGame = on);
 							f.toggle(Lang.t("mods.watermark_in_menus"), Lang.t("mods.watermark_in_menus_description"), () -> c.watermarkInMenus, on -> c.watermarkInMenus = on);
 							f.toggle(Lang.t("mods.watermark_dim_in_chat"), Lang.t("mods.watermark_dim_in_chat_description"), () -> c.watermarkDimInChat, on -> c.watermarkDimInChat = on);
+						}
+						if ("paperdoll".equals(w.id)) {
+							f.toggle(Lang.t("mods.paperdoll_only_moving"), Lang.t("mods.paperdoll_only_moving_description"), () -> c.paperDollOnlyMoving, on -> c.paperDollOnlyMoving = on);
 						}
 						if ("nowplaying".equals(w.id)) {
 							f.section(Lang.t("mods.music"));
@@ -1399,6 +1402,7 @@ final class ModCatalog {
 			case "arrows": return " bow ammo"; // i18n-ignore
 			case "blocking": return " shield sword block parry pvp";
 			case "nowplaying": return " music spotify song track media smtc now playing audio bar";
+			case "paperdoll": return " paper doll bedrock model player character avatar mini";
 			case "falldamage": return " fall damage height safe landing";
 			case "pearl": return " ender pearl cooldown throw";
 			case "tnt": return " fuse explode explosion countdown timer";

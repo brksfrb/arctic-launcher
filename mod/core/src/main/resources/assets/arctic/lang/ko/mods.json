@@ -1193,5 +1193,7 @@
   "mods.show_nametag_animations": "네임태그 애니메이션",
   "mods.show_nametag_animations_hint": "광택, 펄스, 웨이브, 무지개 네임태그 애니메이션 표시",
   "mods.keep_team_nametag_colors": "서버 팀 색상 유지",
-  "mods.keep_team_nametag_colors_hint": "BedWars, SkyWars, SMP 팀 색상을 그대로 유지"
+  "mods.keep_team_nametag_colors_hint": "BedWars, SkyWars, SMP 팀 색상을 그대로 유지",
+  "mods.paperdoll_only_moving": "움직일 때만 표시",
+  "mods.paperdoll_only_moving_description": "Bedrock처럼 가만히 있을 때는 숨기고 움직일 때만 표시합니다."
 }

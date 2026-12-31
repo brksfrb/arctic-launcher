@@ -1193,5 +1193,7 @@
   "mods.show_nametag_animations": "Nametag-Animationen",
   "mods.show_nametag_animations_hint": "Animiert Glanz-, Puls-, Wellen- und Regenbogen-Nametags",
   "mods.keep_team_nametag_colors": "Server-Teamfarben behalten",
-  "mods.keep_team_nametag_colors_hint": "Behält BedWars-, SkyWars- und SMP-Teamfarben auf Spielernamen bei"
+  "mods.keep_team_nametag_colors_hint": "Behält BedWars-, SkyWars- und SMP-Teamfarben auf Spielernamen bei",
+  "mods.paperdoll_only_moving": "Nur bei Bewegung",
+  "mods.paperdoll_only_moving_description": "Blendet die Paper Doll im Stillstand aus und zeigt sie nur beim Bewegen, wie in Bedrock."
 }

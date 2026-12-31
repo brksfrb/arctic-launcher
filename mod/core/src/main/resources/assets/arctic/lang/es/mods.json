@@ -1193,5 +1193,7 @@
   "mods.show_nametag_animations": "Animaciones de nombre",
   "mods.show_nametag_animations_hint": "Anima brillo, pulso, onda y arcoíris en nombres",
   "mods.keep_team_nametag_colors": "Mantener colores de equipo",
-  "mods.keep_team_nametag_colors_hint": "Conserva los colores de equipo de BedWars, SkyWars y SMP en los nombres"
+  "mods.keep_team_nametag_colors_hint": "Conserva los colores de equipo de BedWars, SkyWars y SMP en los nombres",
+  "mods.paperdoll_only_moving": "Solo al moverse",
+  "mods.paperdoll_only_moving_description": "Oculta el muñeco al estar quieto y lo muestra al moverte, como en Bedrock."
 }

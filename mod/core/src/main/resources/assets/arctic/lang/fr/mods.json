@@ -1193,5 +1193,7 @@
   "mods.show_nametag_animations": "Animations de pseudo",
   "mods.show_nametag_animations_hint": "Anime l éclat, la pulsation, la vague et l arc-en-ciel",
   "mods.keep_team_nametag_colors": "Garder les couleurs d équipe",
-  "mods.keep_team_nametag_colors_hint": "Préserve les couleurs d équipe BedWars, SkyWars et SMP sur les noms"
+  "mods.keep_team_nametag_colors_hint": "Préserve les couleurs d équipe BedWars, SkyWars et SMP sur les noms",
+  "mods.paperdoll_only_moving": "Seulement en mouvement",
+  "mods.paperdoll_only_moving_description": "Masque la poupée à l'arrêt et l'affiche en mouvement, comme dans Bedrock."
 }

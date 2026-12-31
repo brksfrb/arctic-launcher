@@ -238,6 +238,8 @@ public final class ClientConfig {
 	public boolean customNametags = true;
 	/** Animate badge shine and animated name colors (pulse, shine, rainbow, wave). */
 	public boolean customNametagAnimations = true;
+	/** Hide the Paper Doll HUD when standing still, like Minecraft Bedrock. */
+	public boolean paperDollOnlyMoving = false;
 	/** Keep PvP/server team colors on player names while still showing custom Arctic badges and animations. */
 	public boolean keepTeamNametagColors = true;
 	/** Dynamic FOV: the view no longer widens with speed (sprinting, speed potions, flying). */

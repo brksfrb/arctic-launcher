@@ -1193,5 +1193,7 @@
   "mods.show_nametag_animations": "Animazioni nametag",
   "mods.show_nametag_animations_hint": "Anima riflesso, impulso, onda e arcobaleno sui nomi",
   "mods.keep_team_nametag_colors": "Mantieni colori squadra",
-  "mods.keep_team_nametag_colors_hint": "Conserva i colori squadra di BedWars, SkyWars e SMP sui nomi"
+  "mods.keep_team_nametag_colors_hint": "Conserva i colori squadra di BedWars, SkyWars e SMP sui nomi",
+  "mods.paperdoll_only_moving": "Solo in movimento",
+  "mods.paperdoll_only_moving_description": "Nasconde il modello da fermo e lo mostra quando ti muovi, come su Bedrock."
 }

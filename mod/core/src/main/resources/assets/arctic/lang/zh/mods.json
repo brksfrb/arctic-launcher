@@ -1193,5 +1193,7 @@
   "mods.show_nametag_animations": "名牌动画",
   "mods.show_nametag_animations_hint": "播放流光、脉冲、波浪和彩虹名牌动画",
   "mods.keep_team_nametag_colors": "保留服务器队伍颜色",
-  "mods.keep_team_nametag_colors_hint": "保留 BedWars、SkyWars 和 SMP 的队伍名称颜色"
+  "mods.keep_team_nametag_colors_hint": "保留 BedWars、SkyWars 和 SMP 的队伍名称颜色",
+  "mods.paperdoll_only_moving": "仅移动时显示",
+  "mods.paperdoll_only_moving_description": "像基岩版一样，静止时隐藏纸娃娃，移动时显示。"
 }

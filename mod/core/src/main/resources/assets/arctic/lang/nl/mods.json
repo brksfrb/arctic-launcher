@@ -1193,5 +1193,7 @@
   "mods.show_nametag_animations": "Naamtag-animaties",
   "mods.show_nametag_animations_hint": "Animeer glans, puls, golf en regenboog op naamtags",
   "mods.keep_team_nametag_colors": "Serverteamkleuren behouden",
-  "mods.keep_team_nametag_colors_hint": "Behoud teamkleuren van BedWars, SkyWars en SMP op spelersnamen"
+  "mods.keep_team_nametag_colors_hint": "Behoud teamkleuren van BedWars, SkyWars en SMP op spelersnamen",
+  "mods.paperdoll_only_moving": "Alleen bij beweging",
+  "mods.paperdoll_only_moving_description": "Verbergt de paper doll bij stilstand en toont deze tijdens beweging, zoals in Bedrock."
 }

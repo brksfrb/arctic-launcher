@@ -450,6 +450,9 @@ public final class Hud {
 			}
 			w.render(g, s, preview);
 			g.pop();
+			if (w instanceof PaperDollWidget) {
+				((PaperDollWidget) w).renderModel(g, rect[0], rect[1], rect[2], rect[3], slot.scale);
+			}
 		} finally {
 			k.drawing = recording ? g.stopRecording() : null;
 		}

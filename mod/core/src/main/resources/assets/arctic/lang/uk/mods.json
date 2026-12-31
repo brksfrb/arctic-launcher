@@ -1193,5 +1193,7 @@
   "mods.show_nametag_animations": "Анімації тега",
   "mods.show_nametag_animations_hint": "Анімувати блиск, пульс, хвилю та веселку на іменах",
   "mods.keep_team_nametag_colors": "Зберігати кольори команд",
-  "mods.keep_team_nametag_colors_hint": "Зберігати кольори команд у BedWars, SkyWars та SMP"
+  "mods.keep_team_nametag_colors_hint": "Зберігати кольори команд у BedWars, SkyWars та SMP",
+  "mods.paperdoll_only_moving": "Лише під час руху",
+  "mods.paperdoll_only_moving_description": "Приховує ляльку в спокої та показує під час руху, як у Bedrock."
 }

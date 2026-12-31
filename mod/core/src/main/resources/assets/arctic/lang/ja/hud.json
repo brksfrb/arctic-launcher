@@ -178,5 +178,7 @@
   "hud.your_name_skin_and_the_server_are_hidden_on": "名前、スキン、サーバーが画面上で隠されます。",
   "hud.your_top_resource_pack": "最上位のリソースパック",
   "hud.z": "  Z: ",
-  "hud.zombie": "ゾンビ"
+  "hud.zombie": "ゾンビ",
+  "hud.paperdoll": "ペーパードール",
+  "hud.paperdoll_description": "Minecraft Bedrockのように、あなたの動きを反映するミニ3Dプレイヤーモデルを表示します。"
 }

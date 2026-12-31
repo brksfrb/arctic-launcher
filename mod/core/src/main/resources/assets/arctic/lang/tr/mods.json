@@ -1193,5 +1193,7 @@
   "mods.show_nametag_animations": "İsim animasyonları",
   "mods.show_nametag_animations_hint": "Parlama, nabız, dalga ve gökkuşağı animasyonlarını oynat",
   "mods.keep_team_nametag_colors": "Sunucu takım renklerini koru",
-  "mods.keep_team_nametag_colors_hint": "BedWars, SkyWars ve SMP takım renklerini isimlerde korur"
+  "mods.keep_team_nametag_colors_hint": "BedWars, SkyWars ve SMP takım renklerini isimlerde korur",
+  "mods.paperdoll_only_moving": "Sadece hareket ederken",
+  "mods.paperdoll_only_moving_description": "Bedrock'taki gibi dururken gizler, hareket ederken gösterir."
 }

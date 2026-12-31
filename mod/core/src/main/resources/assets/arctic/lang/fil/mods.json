@@ -1193,5 +1193,7 @@
   "mods.show_nametag_animations": "Animation ng nametag",
   "mods.show_nametag_animations_hint": "I-animate ang kislap, tibok, alon, at rainbow na nametag",
   "mods.keep_team_nametag_colors": "Panatilihin ang kulay ng team",
-  "mods.keep_team_nametag_colors_hint": "Pinananatili ang kulay ng team sa BedWars, SkyWars, at SMP"
+  "mods.keep_team_nametag_colors_hint": "Pinananatili ang kulay ng team sa BedWars, SkyWars, at SMP",
+  "mods.paperdoll_only_moving": "Habang gumagalaw lang",
+  "mods.paperdoll_only_moving_description": "Itago ang paper doll kapag nakatayo at ipakita habang gumagalaw, tulad ng Bedrock."
 }

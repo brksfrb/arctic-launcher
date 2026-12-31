@@ -1193,5 +1193,7 @@
   "mods.show_nametag_animations": "Animacje nicku",
   "mods.show_nametag_animations_hint": "Animuj połysk, puls, falę i tęczę na nickach",
   "mods.keep_team_nametag_colors": "Zachowaj kolory drużyn",
-  "mods.keep_team_nametag_colors_hint": "Zachowuje kolory drużyn z BedWars, SkyWars i SMP na nickach"
+  "mods.keep_team_nametag_colors_hint": "Zachowuje kolory drużyn z BedWars, SkyWars i SMP na nickach",
+  "mods.paperdoll_only_moving": "Tylko podczas ruchu",
+  "mods.paperdoll_only_moving_description": "Ukrywa model w bezruchu i pokazuje go podczas poruszania się, jak w Bedrock."
 }
