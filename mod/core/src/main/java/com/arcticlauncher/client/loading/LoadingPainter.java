@@ -7,7 +7,7 @@ package com.arcticlauncher.client.loading;
  * overlay seems to have been thrown away (a big modpack can hold up the game for a long time).
  */
 final class LoadingPainter implements Runnable {
-	private static final long FRAME_NANOS = 33_000_000L;
+	private static final long FRAME_NANOS = 100_000_000L;
 	private static final long IDLE_NANOS = 300_000_000_000L;
 	private static final String[] RIDGE_NAMES = {"far", "mid", "near"};
 

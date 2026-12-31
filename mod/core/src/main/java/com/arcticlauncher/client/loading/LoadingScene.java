@@ -31,7 +31,11 @@ public final class LoadingScene {
 	private float front;
 	private long last;
 	private long lastFrameEnd;
+	private long lastBusyNs;
+	private LoadingPainter.Ready pendingArt;
+	private int pendingStage;
 	private static final long MIN_FRAME_NS = 16_666_667L;
+	private static final long RELOAD_QUIET_NS = 250_000_000L;
 	private float skyShown, artShown, progress, sweep, tiltX, tiltY, brandTurn, brandSpin;
 	private double time;
 	private boolean closed;
@@ -111,9 +115,9 @@ public final class LoadingScene {
 			gfx.pop();
 			gfx.opacity(before);
 			g = null;
-			// Pace the loading screen at 60 FPS when idle, but never sleep when reload tasks are queued.
+			// Pace the loading screen at 60 FPS only once loading has finished (never sleep on the render thread mid-reload).
 			long nowNs = System.nanoTime();
-			if (!busy && lastFrameEnd != 0L) {
+			if (!busy && (actual >= 0.999f || leaving) && lastFrameEnd != 0L) {
 				long remaining = MIN_FRAME_NS - (nowNs - lastFrameEnd);
 				if (remaining > 500_000L && remaining < MIN_FRAME_NS) {
 					java.util.concurrent.locks.LockSupport.parkNanos(remaining);
@@ -130,6 +134,18 @@ public final class LoadingScene {
 		}
 		closed = true;
 		painter.stop();
+		if (pendingArt != null) {
+			if (pendingStage == 0 && pendingArt.atlas != null) {
+				textures.discard(pendingArt.atlas);
+			}
+			for (int i = Math.max(0, pendingStage - 1); i < pendingArt.ridge.length; i++) {
+				if (pendingArt.ridge[i] != null) {
+					textures.discard(pendingArt.ridge[i]);
+				}
+			}
+			pendingArt = null;
+			pendingStage = 0;
+		}
 		release(retired);
 		release(ridge);
 		textures.release(atlas);
@@ -147,8 +163,13 @@ public final class LoadingScene {
 	}
 
 	private void take(int width, int height, boolean busy) {
+		long now = System.nanoTime();
+		if (busy) {
+			lastBusyNs = now;
+		}
+		boolean quiet = !busy && (lastBusyNs == 0L || (now - lastBusyNs) >= RELOAD_QUIET_NS);
 		painter.want(width, height);
-		if (!busy || sky == null) {
+		if (sky == null || quiet) {
 			int[] pixels = painter.takeSky();
 			if (pixels != null) {
 				sky = textures.stream("sky", pixels, AuroraSky.W, AuroraSky.H);
@@ -156,13 +177,37 @@ public final class LoadingScene {
 		}
 		LoadingPainter.Ready ready = painter.takeArt();
 		if (ready != null) {
-			// The old pictures may still be on their way to the screen: freed at the next frame.
-			System.arraycopy(ridge, 0, retired, 0, ridge.length);
-			retired[ridge.length] = atlas;
-			art = ready.art;
-			atlas = textures.publish(ready.atlas);
-			for (int i = 0; i < ridge.length; i++) {
-				ridge[i] = textures.publish(ready.ridge[i]);
+			if (pendingArt != null) {
+				if (pendingStage == 0 && pendingArt.atlas != null) {
+					textures.discard(pendingArt.atlas);
+				}
+				for (int i = Math.max(0, pendingStage - 1); i < pendingArt.ridge.length; i++) {
+					if (pendingArt.ridge[i] != null) {
+						textures.discard(pendingArt.ridge[i]);
+					}
+				}
+			}
+			pendingArt = ready;
+			pendingStage = 0;
+		}
+		// Stagger GPU texture uploads (1 per frame) and pause during heavy reload slices to avoid glTexImage2D stalls.
+		if (pendingArt != null && (quiet || atlas == null)) {
+			if (pendingStage == 0) {
+				retired[ridge.length] = atlas;
+				art = pendingArt.art;
+				atlas = textures.publish(pendingArt.atlas);
+				pendingStage = 1;
+			} else {
+				int idx = pendingStage - 1;
+				if (idx < ridge.length) {
+					retired[idx] = ridge[idx];
+					ridge[idx] = textures.publish(pendingArt.ridge[idx]);
+					pendingStage++;
+				}
+				if (pendingStage - 1 >= ridge.length) {
+					pendingArt = null;
+					pendingStage = 0;
+				}
 			}
 		}
 	}
