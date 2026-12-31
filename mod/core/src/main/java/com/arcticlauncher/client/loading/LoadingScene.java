@@ -10,7 +10,7 @@ import com.arcticlauncher.client.style.Style;
  * no game textures or fonts, as those are being loaded while it is up.
  */
 public final class LoadingScene {
-	private static final int STARS = 110, BRIGHT = 16;
+	private static final int STARS = 48, BRIGHT = 10;
 	private static final float APPEAR = .55f;
 	private static final int WHITE = 0xFFFFFFFF;
 
@@ -169,7 +169,9 @@ public final class LoadingScene {
 		}
 		boolean quiet = !busy && (lastBusyNs == 0L || (now - lastBusyNs) >= RELOAD_QUIET_NS);
 		painter.want(width, height);
-		if (sky == null || quiet) {
+		// Upload the aurora sky backdrop once so we never contend with Minecraft's TextureAtlas glTexImage2D uploads
+		// (and leave LoadingPainter's background thread idle at 0% CPU during resource loading).
+		if (sky == null) {
 			int[] pixels = painter.takeSky();
 			if (pixels != null) {
 				sky = textures.stream("sky", pixels, AuroraSky.W, AuroraSky.H);
@@ -587,8 +589,8 @@ public final class LoadingScene {
 		float reach = t.vortexRadius(), light = .25f + .75f * t.charge;
 		sprite(LoadingArt.GLOW, t.cx, t.cy, reach * 1.7f, 0f, palette.auroraMid, .26f * light);
 		for (int arm = 0; arm < 3; arm++) {
-			for (int i = 0; i < 44; i++) {
-				float f = (i + 1) / 44f;
+			for (int i = 0; i < 18; i++) {
+				float f = (i + 1) / 18f;
 				double a = Math.toRadians(t.vortexTurn + arm * 120f - f * 230f);
 				float r = 12f + reach * .46f * f;
 				sprite(LoadingArt.DOT, t.cx + r * (float) Math.cos(a), t.cy + r * (float) Math.sin(a), 30f - 19f * f, 0f,

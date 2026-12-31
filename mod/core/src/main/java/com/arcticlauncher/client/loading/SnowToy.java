@@ -7,7 +7,7 @@ package com.arcticlauncher.client.loading;
  * and seconds.
  */
 final class SnowToy {
-	static final int FLAKES = 210, TRAIL = 48, BITS = 140, SPARKS = 5;
+	static final int FLAKES = 72, TRAIL = 20, BITS = 48, SPARKS = 5;
 	static final int DUST = 0, CRYSTAL = 1, STAR = 2, BLUR = 3;
 
 	static final float TRAIL_LIFE = .55f;
