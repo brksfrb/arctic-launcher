@@ -277,5 +277,12 @@
   "settings.static_image": "Obraz statyczny",
   "settings.solid_colour": "Jednolity kolor",
   "settings.panorama_animation_hint": "Obracaj panoramę w launcherze.",
-  "settings.change_picture": "Zmień obraz…"
+  "settings.change_picture": "Zmień obraz…",
+  "settings.uninstall_launcher": "Odinstaluj…",
+  "settings.uninstall_launcher_hint": "Usuwa Arctic Launcher, skróty oraz opcjonalnie folder danych.",
+  "settings.uninstall_arctic_launcher": "Odinstalować Arctic Launcher?",
+  "settings.uninstall_description": "Usuwa plik Arctic Launcher, skróty na pulpicie i w menu Start oraz wpis w Aplikacjach Windows.",
+  "settings.also_delete_launcher_data": "Usuń także dane launchera, instancje, światy i zrzuty ekranu",
+  "settings.uninstall": "Odinstaluj",
+  "settings.uninstall_failed": "Nie udało się odinstalować Arctic Launcher"
 }

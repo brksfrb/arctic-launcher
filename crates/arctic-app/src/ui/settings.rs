@@ -581,6 +581,12 @@ impl ArcticApp {
                     ..Settings::default()
                 };
             }
+            if widgets::button(ui, p, None, t!("settings.uninstall_launcher"), false)
+                .on_hover_text(t!("settings.uninstall_launcher_hint"))
+                .clicked()
+            {
+                self.uninstall_confirm = Some(false);
+            }
         });
         if choose_picture {
             self.tasks.pick_backdrop();

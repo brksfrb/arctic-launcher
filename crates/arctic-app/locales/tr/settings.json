@@ -277,5 +277,12 @@
   "settings.static_image": "Sabit görüntü",
   "settings.solid_colour": "Düz renk",
   "settings.panorama_animation_hint": "Başlatıcıda panoramayı döndür.",
-  "settings.change_picture": "Resmi değiştir…"
+  "settings.change_picture": "Resmi değiştir…",
+  "settings.uninstall_launcher": "Kaldır…",
+  "settings.uninstall_launcher_hint": "Arctic Launcher'ı, kısayolları ve isteğe bağlı olarak veri klasörünü kaldırır.",
+  "settings.uninstall_arctic_launcher": "Arctic Launcher kaldırılsın mı?",
+  "settings.uninstall_description": "Arctic Launcher uygulamasını, Masaüstü ve Başlat Menüsü kısayollarını ve Windows Uygulamalar kaydını kaldırır.",
+  "settings.also_delete_launcher_data": "Launcher verilerini, profilleri, dünyaları ve ekran görüntülerini de sil",
+  "settings.uninstall": "Kaldır",
+  "settings.uninstall_failed": "Arctic Launcher kaldırılamadı"
 }

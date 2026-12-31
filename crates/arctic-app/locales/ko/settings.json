@@ -277,5 +277,12 @@
   "settings.static_image": "정지 이미지",
   "settings.solid_colour": "단색",
   "settings.panorama_animation_hint": "런처의 파노라마를 회전시킵니다.",
-  "settings.change_picture": "이미지 변경…"
+  "settings.change_picture": "이미지 변경…",
+  "settings.uninstall_launcher": "제거…",
+  "settings.uninstall_launcher_hint": "Arctic Launcher, 바로 가기 및 선택적으로 데이터 폴더를 삭제합니다.",
+  "settings.uninstall_arctic_launcher": "Arctic Launcher를 제거하시겠습니까?",
+  "settings.uninstall_description": "Arctic Launcher 실행 파일, 바탕 화면 및 시작 메뉴 바로 가기, Windows 앱 목록 항목을 제거합니다.",
+  "settings.also_delete_launcher_data": "런처 데이터, 인스턴스, 월드 및 스크린샷도 함께 삭제",
+  "settings.uninstall": "제거",
+  "settings.uninstall_failed": "Arctic Launcher를 제거할 수 없습니다"
 }

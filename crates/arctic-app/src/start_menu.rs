@@ -25,6 +25,7 @@ pub fn ensure(data_root: &Path) {
                 log::warn!("start menu shortcut: {e}");
             }
             refresh_desktop_and_strip_motw();
+            crate::uninstall::register_windows_entry();
         });
     if let Err(e) = spawned {
         log::warn!("start menu shortcut: {e}");

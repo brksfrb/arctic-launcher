@@ -277,5 +277,12 @@
   "settings.static_image": "Nakapirming larawan",
   "settings.solid_colour": "Solid na kulay",
   "settings.panorama_animation_hint": "Paikutin ang panorama sa launcher.",
-  "settings.change_picture": "Palitan ang Larawan…"
+  "settings.change_picture": "Palitan ang Larawan…",
+  "settings.uninstall_launcher": "I-uninstall…",
+  "settings.uninstall_launcher_hint": "Tinatanggal ang Arctic Launcher, mga shortcut, at opsyonal na folder ng data.",
+  "settings.uninstall_arctic_launcher": "I-uninstall ang Arctic Launcher?",
+  "settings.uninstall_description": "Tatanggalin nito ang executable ng Arctic Launcher, mga shortcut sa Desktop at Start Menu, at entry sa Windows Apps.",
+  "settings.also_delete_launcher_data": "Burahin din ang data ng launcher, mga instance, world, at screenshot",
+  "settings.uninstall": "I-uninstall",
+  "settings.uninstall_failed": "Hindi ma-uninstall ang Arctic Launcher"
 }

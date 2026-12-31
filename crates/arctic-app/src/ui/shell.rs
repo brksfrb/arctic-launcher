@@ -182,6 +182,7 @@ impl ArcticApp {
         self.arctic_manage_dialog(&ctx);
         self.remove_account_dialog(&ctx);
         self.performance_off_dialog(&ctx);
+        self.uninstall_dialog(&ctx);
         self.gallery_name_dialog(&ctx);
         self.cape_gallery_dialogs(&ctx);
         self.cape_maker_dialog(&ctx);

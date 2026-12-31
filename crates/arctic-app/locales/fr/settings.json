@@ -277,5 +277,12 @@
   "settings.static_image": "Image fixe",
   "settings.solid_colour": "Couleur unie",
   "settings.panorama_animation_hint": "Faire tourner le panorama dans le lanceur.",
-  "settings.change_picture": "Changer l’image…"
+  "settings.change_picture": "Changer l’image…",
+  "settings.uninstall_launcher": "Désinstaller…",
+  "settings.uninstall_launcher_hint": "Supprime Arctic Launcher, ses raccourcis et éventuellement son dossier de données.",
+  "settings.uninstall_arctic_launcher": "Désinstaller Arctic Launcher ?",
+  "settings.uninstall_description": "Supprime l'exécutable Arctic Launcher, les raccourcis Bureau et Menu Démarrer, et l'entrée Applications Windows.",
+  "settings.also_delete_launcher_data": "Supprimer aussi les données, instances, mondes et captures d'écran",
+  "settings.uninstall": "Désinstaller",
+  "settings.uninstall_failed": "Impossible de désinstaller Arctic Launcher"
 }

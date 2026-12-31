@@ -218,6 +218,8 @@ pub struct ArcticApp {
     pub(crate) remove_confirm: Option<String>,
     /// Instance whose performance mods are about to be turned off (asks first).
     pub(crate) performance_off_confirm: Option<String>,
+    /// Uninstall confirmation dialog (`Some(delete_data)` when open).
+    pub(crate) uninstall_confirm: Option<bool>,
     /// Instance whose Arctic Client (or Arctic mod) is about to be turned off (asks first).
     pub(crate) client_off_confirm: Option<String>,
     pub(crate) reports: crate::ui::suggest::Reports,
@@ -386,7 +388,7 @@ impl ArcticApp {
             } else {
                 UpdateState::Idle
             };
-        let intro = data.settings.intro && !startup.no_intro;
+        let intro = data.settings.intro && !startup.no_intro && !startup.uninstall;
         let mut app = Self {
             #[cfg(windows)]
             build_signature: crate::build_signature::BuildSignature::start(&root, &cc.egui_ctx),
@@ -457,6 +459,7 @@ impl ArcticApp {
             arctic: Default::default(),
             remove_confirm: None,
             performance_off_confirm: None,
+            uninstall_confirm: startup.uninstall.then_some(false),
             client_off_confirm: None,
             reports: Default::default(),
             suggestion_sending: Default::default(),

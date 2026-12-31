@@ -28,6 +28,8 @@ pub struct StartupOptions {
     pub profile: Option<String>,
     /// Start hidden in the tray (the updater restarting a launcher that was hidden).
     pub hidden: bool,
+    /// Open straight to the uninstall confirmation dialog (Windows Apps & Features).
+    pub uninstall: bool,
 }
 
 impl StartupOptions {
@@ -43,6 +45,7 @@ impl StartupOptions {
                 "--no-intro" => opts.no_intro = true,
                 "--profile" => opts.profile = args.next(),
                 "--hidden" => opts.hidden = true,
+                "--uninstall" => opts.uninstall = true,
                 // Read by single_instance (taking over from the updated launcher).
                 crate::single_instance::REPLACE_FLAG => {}
                 // Read by main (the tray-only process).

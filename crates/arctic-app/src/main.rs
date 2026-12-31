@@ -50,6 +50,7 @@ mod tray;
 mod tray_host;
 mod trim;
 mod ui;
+mod uninstall;
 mod video_encoder;
 mod voice;
 mod voice_svc;

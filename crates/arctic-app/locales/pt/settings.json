@@ -277,5 +277,12 @@
   "settings.static_image": "Imagem estática",
   "settings.solid_colour": "Cor sólida",
   "settings.panorama_animation_hint": "Girar o panorama no inicializador.",
-  "settings.change_picture": "Alterar imagem…"
+  "settings.change_picture": "Alterar imagem…",
+  "settings.uninstall_launcher": "Desinstalar…",
+  "settings.uninstall_launcher_hint": "Remove o Arctic Launcher, seus atalhos e opcionalmente a pasta de dados.",
+  "settings.uninstall_arctic_launcher": "Desinstalar o Arctic Launcher?",
+  "settings.uninstall_description": "Remove o executável do Arctic Launcher, atalhos da Área de Trabalho e Menu Iniciar e a entrada nos Apps do Windows.",
+  "settings.also_delete_launcher_data": "Excluir também dados, instâncias, mundos e capturas de tela",
+  "settings.uninstall": "Desinstalar",
+  "settings.uninstall_failed": "Não foi possível desinstalar o Arctic Launcher"
 }

@@ -277,5 +277,12 @@
   "settings.static_image": "Static image",
   "settings.solid_colour": "Solid colour",
   "settings.panorama_animation_hint": "Spin the panorama in the launcher.",
-  "settings.change_picture": "Change Picture…"
+  "settings.change_picture": "Change Picture…",
+  "settings.uninstall_launcher": "Uninstall…",
+  "settings.uninstall_launcher_hint": "Remove Arctic Launcher, its shortcuts, and optionally its data folder.",
+  "settings.uninstall_arctic_launcher": "Uninstall Arctic Launcher?",
+  "settings.uninstall_description": "This removes the Arctic Launcher executable, Desktop and Start Menu shortcuts, and its Windows Apps entry.",
+  "settings.also_delete_launcher_data": "Also delete launcher data, instances, worlds, and screenshots",
+  "settings.uninstall": "Uninstall",
+  "settings.uninstall_failed": "Could not uninstall Arctic Launcher"
 }

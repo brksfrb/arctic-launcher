@@ -386,6 +386,69 @@ impl ArcticApp {
         }
     }
 
+    /// "Uninstall Arctic Launcher?": removes shortcuts, app registration, binary, and optionally data.
+    pub(crate) fn uninstall_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut delete_data) = self.uninstall_confirm else {
+            return;
+        };
+        let p = self.palette();
+        let mut close = false;
+        let mut proceed = false;
+        let data_dir = self.dirs.root().display().to_string();
+        let modal = Modal::new(Id::new("uninstall_launcher"))
+            .frame(dialog_frame(p))
+            .show(ctx, |ui| {
+                ui.set_width(420.0);
+                ui.label(
+                    RichText::new(t!("settings.uninstall_arctic_launcher"))
+                        .size(20.0)
+                        .strong(),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(t!("settings.uninstall_description"))
+                        .color(p.muted),
+                );
+                ui.add_space(10.0);
+                ui.checkbox(&mut delete_data, t!("settings.also_delete_launcher_data"));
+                ui.label(
+                    RichText::new(&data_dir)
+                        .small()
+                        .color(p.muted),
+                );
+                ui.add_space(14.0);
+                crate::widgets::row(ui, |ui| {
+                    if crate::widgets::button(ui, p, None, t!("common.cancel"), false).clicked() {
+                        close = true;
+                    }
+                    if widgets::button(ui, p, None, t!("settings.uninstall"), true).clicked() {
+                        proceed = true;
+                    }
+                });
+            });
+        if proceed {
+            match crate::uninstall::execute(self.dirs.root(), delete_data) {
+                Ok(()) => {
+                    self.uninstall_confirm = None;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    std::process::exit(0);
+                }
+                Err(e) => {
+                    self.uninstall_confirm = None;
+                    self.toasts.push(
+                        crate::toasts::Kind::Error,
+                        t!("settings.uninstall_failed"),
+                        e,
+                    );
+                }
+            }
+        } else if close || modal.should_close() {
+            self.uninstall_confirm = None;
+        } else {
+            self.uninstall_confirm = Some(delete_data);
+        }
+    }
+
     /// "Turn off performance mods?": asked before the switch goes off.
     pub(crate) fn performance_off_dialog(&mut self, ctx: &egui::Context) {
         let Some(id) = self.performance_off_confirm.clone() else {

@@ -277,5 +277,12 @@
   "settings.static_image": "Statische afbeelding",
   "settings.solid_colour": "Effen kleur",
   "settings.panorama_animation_hint": "Laat het panorama draaien in de launcher.",
-  "settings.change_picture": "Afbeelding wijzigen…"
+  "settings.change_picture": "Afbeelding wijzigen…",
+  "settings.uninstall_launcher": "Verwijderen…",
+  "settings.uninstall_launcher_hint": "Verwijdert Arctic Launcher, snelkoppelingen en optioneel de gegevensmap.",
+  "settings.uninstall_arctic_launcher": "Arctic Launcher verwijderen?",
+  "settings.uninstall_description": "Dit verwijdert het Arctic Launcher-bestand, snelkoppelingen en de vermelding in Windows-apps.",
+  "settings.also_delete_launcher_data": "Ook gegevens, instanties, werelden en screenshots verwijderen",
+  "settings.uninstall": "Verwijderen",
+  "settings.uninstall_failed": "Kon Arctic Launcher niet verwijderen"
 }

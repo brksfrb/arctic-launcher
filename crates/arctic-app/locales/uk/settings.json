@@ -277,5 +277,12 @@
   "settings.static_image": "Статичне зображення",
   "settings.solid_colour": "Суцільний колір",
   "settings.panorama_animation_hint": "Обертати панораму в лаунчері.",
-  "settings.change_picture": "Змінити зображення…"
+  "settings.change_picture": "Змінити зображення…",
+  "settings.uninstall_launcher": "Видалити…",
+  "settings.uninstall_launcher_hint": "Видаляє Arctic Launcher, ярлики та за бажанням папку з даними.",
+  "settings.uninstall_arctic_launcher": "Видалити Arctic Launcher?",
+  "settings.uninstall_description": "Видаляє виконуваний файл Arctic Launcher, ярлики на робочому столі та в меню «Пуск», а також запис у програмах Windows.",
+  "settings.also_delete_launcher_data": "Також видалити дані лаунчера, збірки, світи та скриншоти",
+  "settings.uninstall": "Видалити",
+  "settings.uninstall_failed": "Не вдалося видалити Arctic Launcher"
 }

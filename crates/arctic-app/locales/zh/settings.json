@@ -277,5 +277,12 @@
   "settings.static_image": "静态图片",
   "settings.solid_colour": "纯色",
   "settings.panorama_animation_hint": "在启动器中旋转全景。",
-  "settings.change_picture": "更换图片…"
+  "settings.change_picture": "更换图片…",
+  "settings.uninstall_launcher": "卸载…",
+  "settings.uninstall_launcher_hint": "移除 Arctic Launcher、快捷方式以及（可选）数据文件夹。",
+  "settings.uninstall_arctic_launcher": "确定卸载 Arctic Launcher？",
+  "settings.uninstall_description": "这将移除 Arctic Launcher 程序、桌面与开始菜单快捷方式以及 Windows 应用列表中的条目。",
+  "settings.also_delete_launcher_data": "同时删除启动器数据、实例、存档和截图",
+  "settings.uninstall": "卸载",
+  "settings.uninstall_failed": "无法卸载 Arctic Launcher"
 }
