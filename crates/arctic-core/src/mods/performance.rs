@@ -25,7 +25,6 @@ const ENTITY_CULLING: &str = "NNAgCjsB";
 const SLIPSTREAM: &str = "XDGYMuZ6";
 const CULL_FEWER_LEAVES: &str = "alhWWxax";
 const SODIUM_RELIEF: &str = "hoTWysuQ";
-const TEKST: &str = "FpA7WWnj";
 const ASYNC_LOGGER: &str = "zvNzKfGF";
 
 /// (Modrinth project id, name). Each is skipped if it has no build yet
@@ -41,7 +40,6 @@ pub const MODS: &[(&str, &str)] = &[
     ("g96Z4WVZ", "BadOptimizations"),
     (CULL_FEWER_LEAVES, "Cull Fewer Leaves"),
     (SODIUM_RELIEF, "Sodium Relief"),
-    (TEKST, "Tekst"),
     (ASYNC_LOGGER, "Async Logger"),
     (SLIPSTREAM, "Slipstream"),
 ];
@@ -75,7 +73,6 @@ fn provided_by(project: &str) -> (&'static [&'static str], &'static [&'static st
             &["cullleaves", "moreculling"],
         ),
         SODIUM_RELIEF => (&["sodium-relief", "sodium_relief"], &[]),
-        TEKST => (&["tekst"], &[]),
         ASYNC_LOGGER => (&["asynclogger", "async-logger", "async_logger"], &[]),
         SLIPSTREAM => (&["slipstream"], &[]),
         dependencies::FABRIC_API => (&["fabric", "fabric-api", "quilted_fabric_api"], &[]),
@@ -925,6 +922,33 @@ fn sync_locked(
             none_key.as_deref(),
         )?
     };
+    // Tekst 2.4+ pulls in Polydium + OneConfig + PolyCompose (heavy Jetpack Compose UI
+    // that clashes with Polarium and hurts low-end FPS). Clean out any copies Arctic's
+    // performance set previously installed (never touches player-installed jars).
+    const RETIRED_FABRIC_PROJECTS: &[&str] = &[
+        "FpA7WWnj", // Tekst
+        "hbSfT032", // Polydium
+        "AibBIVmj", // OneConfig
+        "eHe8QhtD", // PolyCompose
+    ];
+    {
+        let mut current = ModIndex::load(&index)?;
+        let to_remove: Vec<String> = current
+            .mods
+            .iter()
+            .filter(|m| RETIRED_FABRIC_PROJECTS.contains(&m.project_id.as_str()))
+            .map(|m| m.file_name.clone())
+            .collect();
+        if !to_remove.is_empty() {
+            super::slim_api::undo(&mods_dir)?;
+            for file_name in to_remove {
+                log::info!("removing retired performance mod: {file_name}");
+                super::files::delete(&mods_dir, &file_name)?;
+                current = current.without_file(&file_name);
+            }
+            current.save(&index)?;
+        }
+    }
     if game_version == "1.16" {
         if let Some(m) = ModIndex::load(&index)?.by_project(ENTITY_CULLING) {
             super::slim_api::undo(&mods_dir)?;
@@ -3108,7 +3132,11 @@ mod tests {
             // Everything indexed is present and nothing changed: no install runs, but Beryl
             // is switched off anyway.
             let first = sync_with_steps(target(), true, false, &[], no_install, |_| false).unwrap();
-            assert_eq!(first, Synced::Open, "something was switched, so not 'in order' yet");
+            assert_eq!(
+                first,
+                Synced::Open,
+                "something was switched, so not 'in order' yet"
+            );
             assert_eq!(names(game), ["beryl.jar.disabled", "sodium.jar"]);
             // Idempotent: the second start changes nothing more.
             let second =
