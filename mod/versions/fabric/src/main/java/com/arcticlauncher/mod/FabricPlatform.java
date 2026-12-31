@@ -1261,8 +1261,8 @@ final class FabricPlatform implements Platform {
 		mc.execute(() -> {
 			ClientPacketListener connection = mc.getConnection();
 			if (connection != null) {
-				for (com.arcticlauncher.mod.svc.SvcPayload p : com.arcticlauncher.mod.svc.SvcPayload.request()) {
-					connection.send(p.toPacket());
+				for (net.minecraft.network.protocol.Packet<?> p : com.arcticlauncher.mod.svc.SvcPayload.requestPackets()) {
+					connection.send(p);
 				}
 			}
 		});

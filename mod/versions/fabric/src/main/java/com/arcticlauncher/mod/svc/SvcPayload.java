@@ -167,6 +167,7 @@ public final class SvcPayload {
 		if (remote instanceof InetSocketAddress) {
 			InetSocketAddress inet = (InetSocketAddress) remote;
 			String host = inet.getAddress() != null ? inet.getAddress().getHostAddress() : inet.getHostString();
+			com.arcticlauncher.mod.ArcticMod.LOG.info("Arctic: received Simple Voice Chat secret ({} bytes) from {}", data.length, host);
 			voice.onSimpleVoiceChatSecret(data, host);
 		}
 	}
@@ -239,7 +240,7 @@ public final class SvcPayload {
 	}
 	//#endif
 
-	/** Register for the secret (for Paper), then ask for it. */
+	/** Register for the secret (for Paper/Spigot/Velocity), then ask for it. */
 	public static SvcPayload[] request() {
 		List<SvcPayload> out = new ArrayList<>();
 		if (OWN_REGISTER) {
@@ -249,5 +250,46 @@ public final class SvcPayload {
 		byte[] version = java.nio.ByteBuffer.allocate(4).putInt(COMPATIBILITY_VERSION).array();
 		out.add(of(REQUEST, version));
 		return out.toArray(new SvcPayload[0]);
+	}
+
+	/**
+	 * Packets to register {@code voicechat:secret} (even when Fabric Networking API owns
+	 * {@code minecraft:register}) and request the SVC secret.
+	 */
+	public static Packet<?>[] requestPackets() {
+		List<Packet<?>> out = new ArrayList<>();
+		if (OWN_REGISTER) {
+			byte[] channels = SECRET.toString().getBytes(StandardCharsets.UTF_8);
+			out.add(of(REGISTER, channels).toPacket());
+		} else {
+			Packet<?> reg = fabricApiRegisterSecret();
+			if (reg != null) {
+				out.add(reg);
+			}
+		}
+		byte[] version = java.nio.ByteBuffer.allocate(4).putInt(COMPATIBILITY_VERSION).array();
+		out.add(of(REQUEST, version).toPacket());
+		com.arcticlauncher.mod.ArcticMod.LOG.info("Arctic: requested Simple Voice Chat secret (compat={}, ownRegister={}, packets={})",
+				COMPATIBILITY_VERSION, OWN_REGISTER, out.size());
+		return out.toArray(new Packet<?>[0]);
+	}
+
+	private static Packet<?> fabricApiRegisterSecret() {
+		//#if MC >= 1.20.5
+		try {
+			Class<?> cls = Class.forName("net.fabricmc.fabric.impl.networking.RegistrationPayload",
+					true, SvcPayload.class.getClassLoader());
+			Object registerType = cls.getField("REGISTER").get(null);
+			java.lang.reflect.Constructor<?> ctor = cls.getConstructor(CustomPacketPayload.Type.class, List.class);
+			Object payload = ctor.newInstance(registerType, java.util.Collections.singletonList(SECRET));
+			return new net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket((CustomPacketPayload) payload);
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			com.arcticlauncher.mod.ArcticMod.LOG.warn("Arctic: could not register voicechat:secret via Fabric API: {}", e.toString());
+			return null;
+		}
+		//#else
+		byte[] channels = SECRET.toString().getBytes(StandardCharsets.UTF_8);
+		return of(REGISTER, channels).toPacket();
+		//#endif
 	}
 }
