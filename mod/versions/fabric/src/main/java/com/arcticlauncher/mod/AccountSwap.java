@@ -87,9 +87,26 @@ public final class AccountSwap {
 	}
 
 	//#if MC >= 1.18
+	private static final String[] OFFLINE_API_PROPS = {
+			"minecraft.api.env",
+			"minecraft.api.auth.host",
+			"minecraft.api.account.host",
+			"minecraft.api.session.host",
+			"minecraft.api.services.host",
+	};
+
 	private static UserApiService apiService(MinecraftAccountAccess access, String name, String token, boolean microsoft) {
 		if (!microsoft) {
 			return UserApiService.OFFLINE;
+		}
+		// If the game was launched on an offline/cracked account, Arctic set minecraft.api.services.host
+		// to https://invalid.invalid so startup wouldn't hit Mojang. Clear those dummy overrides so
+		// switching Cracked -> Microsoft resolves Mojang's real PROD services environment.
+		if ("custom".equals(System.getProperty("minecraft.api.env"))
+				&& "https://invalid.invalid".equals(System.getProperty("minecraft.api.services.host"))) {
+			for (String prop : OFFLINE_API_PROPS) {
+				System.clearProperty(prop);
+			}
 		}
 		try {
 			//#if MC >= 26.4
