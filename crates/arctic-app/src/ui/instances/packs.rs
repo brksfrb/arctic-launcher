@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use arctic_core::instances::Instance;
 use arctic_core::mods::iris_auto;
 use arctic_core::mods::pack_groups::PackGroups;
-use arctic_core::mods::pack_presets::PackPresets;
 use arctic_core::mods::pack_info::PackInfo;
+use arctic_core::mods::pack_presets::PackPresets;
 use arctic_core::mods::pack_updates::{PackUpdate, UpdateCheck, UpdateReport};
 use arctic_core::mods::packs::{self, Pack, PackKind};
 use arctic_core::mods::{ProjectHit, SearchPage, SearchQuery, SortBy};
@@ -254,8 +254,10 @@ impl ArcticApp {
                         let tip = if preset.packs.is_empty() {
                             t!("instances.preset_empty").to_owned()
                         } else {
-                            preset.packs.join("
-")
+                            preset.packs.join(
+                                "
+",
+                            )
                         };
                         if widgets::button(ui, p, None, &preset.name, is_active)
                             .on_hover_text(tip)
@@ -302,7 +304,9 @@ impl ArcticApp {
                         tf!("instances.preset_saved", name = name),
                         "",
                     ),
-                    Err(e) => self.toasts.push(Kind::Error, t!("instances.presets"), e.to_string()),
+                    Err(e) => self
+                        .toasts
+                        .push(Kind::Error, t!("instances.presets"), e.to_string()),
                 }
             }
         }
@@ -316,7 +320,9 @@ impl ArcticApp {
                         "",
                     );
                 }
-                Err(e) => self.toasts.push(Kind::Error, t!("instances.presets"), e.to_string()),
+                Err(e) => self
+                    .toasts
+                    .push(Kind::Error, t!("instances.presets"), e.to_string()),
             }
         }
         if let Some(name) = delete_preset {
@@ -387,27 +393,43 @@ impl ArcticApp {
                 ui.allocate_exact_size(vec2(ui.available_width(), total), Sense::hover());
             let clip = ui.clip_rect();
             let mut y = 0.0;
-            for line in lines {
+            let mut pack_idx = 0usize;
+            let line_count = lines.len();
+            for (i, line) in lines.into_iter().enumerate() {
                 let rect = egui::Rect::from_min_size(
                     area.min + vec2(0.0, y),
                     vec2(area.width(), line.height()),
                 );
                 y += line.height();
-                if !rect.intersects(clip) {
-                    continue;
-                }
                 match line {
                     Line::Group(name) => {
+                        pack_idx = 0;
+                        if !rect.intersects(clip) {
+                            continue;
+                        }
                         ui.put(
                             rect,
                             egui::Label::new(RichText::new(name).strong().color(p.accent)),
                         );
                     }
                     Line::Pack(pack, group) => {
+                        let row_idx = pack_idx;
+                        pack_idx += 1;
+                        if !rect.intersects(clip) {
+                            continue;
+                        }
+                        super::mods_page::paint_striped_row(
+                            ui,
+                            p,
+                            rect,
+                            row_idx,
+                            i + 1 == line_count,
+                        );
+                        let inner_rect = rect.shrink2(vec2(6.0, 0.0));
                         let mut row = ui.new_child(
                             egui::UiBuilder::new()
                                 .id_salt(("pack_row", &pack.file_name))
-                                .max_rect(rect),
+                                .max_rect(inner_rect),
                         );
                         let update = updates.iter().find(|u| u.file_name == pack.file_name);
                         self.installed_pack_row(
@@ -422,11 +444,6 @@ impl ArcticApp {
                                 update,
                                 updates_locked: applying,
                             },
-                        );
-                        ui.painter().hline(
-                            rect.x_range(),
-                            rect.bottom(),
-                            egui::Stroke::new(1.0, p.surface_hover),
                         );
                     }
                 }

@@ -187,11 +187,19 @@ impl ArcticApp {
                     .color(p.muted),
                 );
             }
-            visible_rows(ui, matches.len(), |ui, row| {
+            let total_rows = matches.len();
+            visible_rows(ui, total_rows, |ui, row| {
                 let file = matches[row];
-                ui.push_id((&instance.id, &file.file_name, file.enabled), |ui| {
-                    changed |= self.mod_row(ui, file, &mods_dir, &index, builtin);
-                });
+                let row_rect = ui.max_rect();
+                paint_striped_row(ui, p, row_rect, row, row + 1 == total_rows);
+                let inner_rect = row_rect.shrink2(vec2(8.0, 0.0));
+                let mut inner = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt((&instance.id, &file.file_name, file.enabled))
+                        .max_rect(inner_rect)
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                );
+                changed |= self.mod_row(&mut inner, file, &mods_dir, &index, builtin);
             });
         });
         if changed {
@@ -472,7 +480,6 @@ impl ArcticApp {
                 }
             });
         });
-        ui.add_space(4.0);
         changed
     }
 }
@@ -500,6 +507,52 @@ pub(super) fn paint_mod_icon(ui: &mut egui::Ui, p: &crate::theme::Palette, uri: 
                 .rect_filled(rect, CornerRadius::same(8), p.surface_hover);
             icons::draw(ui.painter(), Icon::Layers, rect.shrink(10.0), p.muted);
         }
+    }
+}
+
+/// Paints alternating two-tone arctic blue row shading, a full-row hover highlight
+/// (so toggles/remove buttons on the far right stay visually tied to the title on the
+/// far left), and a subtle horizontal divider line between rows.
+pub(super) fn paint_striped_row(
+    ui: &egui::Ui,
+    p: &crate::theme::Palette,
+    rect: egui::Rect,
+    row: usize,
+    is_last: bool,
+) {
+    let hovered = ui.rect_contains_pointer(rect);
+    let fill = if p.dark {
+        if hovered {
+            egui::Color32::from_rgba_unmultiplied(125, 211, 252, 34)
+        } else if row % 2 == 0 {
+            egui::Color32::from_rgba_unmultiplied(24, 52, 88, 40)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(56, 130, 204, 42)
+        }
+    } else if hovered {
+        egui::Color32::from_rgba_unmultiplied(2, 132, 199, 34)
+    } else if row % 2 == 0 {
+        egui::Color32::from_rgba_unmultiplied(2, 132, 199, 10)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(2, 132, 199, 24)
+    };
+    let rounding = if hovered {
+        CornerRadius::same(4)
+    } else {
+        CornerRadius::ZERO
+    };
+    ui.painter().rect_filled(rect, rounding, fill);
+    if !is_last {
+        let line_color = if p.dark {
+            egui::Color32::from_rgba_unmultiplied(125, 211, 252, 38)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(2, 132, 199, 36)
+        };
+        ui.painter().hline(
+            rect.x_range(),
+            rect.bottom(),
+            egui::Stroke::new(1.0, line_color),
+        );
     }
 }
 
