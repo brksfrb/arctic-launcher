@@ -1,5 +1,6 @@
 //! User settings persisted to `settings.json`. Contains no secrets.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use arctic_panorama::cube::normalize_dir;
@@ -168,6 +169,9 @@ pub struct Settings {
     pub language: String,
     /// What this profile's instances share (server list, client and game settings).
     pub shared: crate::shared::SharedSettings,
+    /// Setting keys explicitly changed by the user (preserved across future default changes).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub explicit: BTreeSet<String>,
 }
 
 /// Proximity voice chat: off until turned on.
@@ -399,13 +403,16 @@ impl Default for Settings {
             voice: VoiceSettings::default(),
             language: "system".to_owned(),
             shared: crate::shared::SharedSettings::default(),
+            explicit: BTreeSet::new(),
         }
     }
 }
 
 impl Settings {
     pub fn load(dirs: &DataDirs) -> Result<Self> {
-        Self::load_with_save(&dirs.settings_file(), |settings| settings.save(dirs))
+        Self::load_with_save(&dirs.settings_file(), |settings| {
+            settings.save_migrated(dirs)
+        })
     }
 
     pub fn migrate_profiles(dirs: &DataDirs) {
@@ -495,13 +502,63 @@ impl Settings {
         self.panorama_backdrop_on = true;
     }
 
+    /// Mark a setting key as explicitly changed by the user.
+    pub fn mark_explicit(&mut self, key: &str) {
+        if !key.is_empty() {
+            self.explicit.insert(key.to_owned());
+        }
+    }
+
+    /// True when the user explicitly changed this setting key.
+    pub fn is_explicit(&self, key: &str) -> bool {
+        self.explicit.contains(key)
+    }
+
+    /// Record any top-level keys that differ from `previous` into `self.explicit`.
+    pub fn record_changes_from(&mut self, previous: &serde_json::Map<String, serde_json::Value>) {
+        if let Some(prev_explicit) = previous.get("explicit").and_then(|v| v.as_array()) {
+            for item in prev_explicit {
+                if let Some(k) = item.as_str() {
+                    self.explicit.insert(k.to_owned());
+                }
+            }
+        }
+        if let Ok(serde_json::Value::Object(now)) = serde_json::to_value(&*self) {
+            for (k, v) in now {
+                if k == "explicit" || k.ends_with("_migrated") {
+                    continue;
+                }
+                if let Some(prev) = previous.get(&k)
+                    && prev != &v
+                {
+                    self.explicit.insert(k);
+                }
+            }
+        }
+    }
+
     pub fn save(&self, dirs: &DataDirs) -> Result<()> {
+        self.save_inner(dirs, true)
+    }
+
+    fn save_migrated(&self, dirs: &DataDirs) -> Result<()> {
+        self.save_inner(dirs, false)
+    }
+
+    fn save_inner(&self, dirs: &DataDirs, track_explicit: bool) -> Result<()> {
         let mut settings = self.clone().sanitized();
         // A successful save commits the migration while preserving any later user choice.
         settings.quiet_updates_migrated = true;
         settings.panorama_backdrop_migrated = true;
         settings.default_panorama_migrated = true;
-        save_json(&dirs.settings_file(), &settings)
+        let path = dirs.settings_file();
+        if track_explicit
+            && let Ok(raw) = std::fs::read_to_string(&path)
+            && let Ok(serde_json::Value::Object(prev)) = serde_json::from_str(&raw)
+        {
+            settings.record_changes_from(&prev);
+        }
+        save_json(&path, &settings)
     }
 
     /// Clamp values into ranges the JVM / game will accept.

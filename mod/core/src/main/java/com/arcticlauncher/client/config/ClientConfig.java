@@ -625,8 +625,11 @@ public final class ClientConfig {
 	public java.util.List<ChatFilter> chatFilters = new java.util.ArrayList<ChatFilter>();
 	/** The filter the filtered-chat widget shows (a name from {@link #chatFilters}). */
 	public String chatFeedFilter = "";
+	/** Config field names explicitly changed by the user (preserved across future default changes). */
+	public java.util.Set<String> explicit = new java.util.LinkedHashSet<String>();
 
 	private transient File file;
+	private transient java.util.Map<String, com.google.gson.JsonElement> baseline;
 
 	public static ClientConfig load(File configDir) {
 		File file = new File(configDir, "arctic.json");
@@ -656,7 +659,79 @@ public final class ClientConfig {
 				// best effort
 			}
 		}
+		config.snapshotBaseline();
 		return config;
+	}
+
+	/** Mark a config field as explicitly chosen by the user. */
+	public synchronized void markExplicit(String key) {
+		if (key != null && !key.isEmpty()) {
+			if (explicit == null) {
+				explicit = new java.util.LinkedHashSet<String>();
+			}
+			explicit.add(key);
+		}
+	}
+
+	/** True when the user explicitly changed this config field (not just left at a default). */
+	public synchronized boolean isExplicit(String key) {
+		return explicit != null && key != null && explicit.contains(key);
+	}
+
+	/** Clear the explicit flag for one field (e.g. when resetting it to default). */
+	public synchronized void clearExplicit(String key) {
+		if (explicit != null && key != null) {
+			explicit.remove(key);
+		}
+	}
+
+	/** Clear all explicit flags (e.g. full reset to defaults). */
+	public synchronized void clearAllExplicit() {
+		if (explicit != null) {
+			explicit.clear();
+		}
+	}
+
+	private void snapshotBaseline() {
+		try {
+			if (explicit == null) {
+				explicit = new java.util.LinkedHashSet<String>();
+			}
+			com.google.gson.JsonObject tree = GSON.toJsonTree(this).getAsJsonObject();
+			java.util.Map<String, com.google.gson.JsonElement> snap = new java.util.HashMap<String, com.google.gson.JsonElement>();
+			for (java.util.Map.Entry<String, com.google.gson.JsonElement> e : tree.entrySet()) {
+				String k = e.getKey();
+				if (!"explicit".equals(k)) {
+					snap.put(k, e.getValue());
+				}
+			}
+			baseline = snap;
+		} catch (RuntimeException ignored) {
+			// best effort
+		}
+	}
+
+	private void recordExplicitChanges() {
+		if (explicit == null) {
+			explicit = new java.util.LinkedHashSet<String>();
+		}
+		com.google.gson.JsonObject tree = GSON.toJsonTree(this).getAsJsonObject();
+		java.util.Map<String, com.google.gson.JsonElement> next = new java.util.HashMap<String, com.google.gson.JsonElement>();
+		for (java.util.Map.Entry<String, com.google.gson.JsonElement> e : tree.entrySet()) {
+			String k = e.getKey();
+			if ("explicit".equals(k)) {
+				continue;
+			}
+			com.google.gson.JsonElement v = e.getValue();
+			next.put(k, v);
+			if (baseline != null && !"hudVersion".equals(k) && !k.endsWith("Migrated") && !k.endsWith("Picked")) {
+				com.google.gson.JsonElement prev = baseline.get(k);
+				if (prev != null && !prev.equals(v)) {
+					explicit.add(k);
+				}
+			}
+		}
+		baseline = next;
 	}
 
 	/** The parsed file, or null when it cannot be read, is blank or is not valid JSON for this class. */
@@ -918,6 +993,7 @@ public final class ClientConfig {
 			if (dir != null && !dir.isDirectory() && !dir.mkdirs()) {
 				return "could not create " + dir;
 			}
+			recordExplicitChanges();
 			byte[] bytes = GSON.toJson(this).getBytes(StandardCharsets.UTF_8);
 			File tmp = new File(dir, file.getName() + ".tmp");
 			try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
