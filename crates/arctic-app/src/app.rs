@@ -674,6 +674,8 @@ impl ArcticApp {
             theme::apply(ctx, self.palette());
             crate::titlebar::apply(frame, self.palette());
         }
+        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        crate::titlebar::sync_maximized(frame, maximized);
     }
 
     pub(crate) fn set_tab(&mut self, tab: Tab, now: f64) {
