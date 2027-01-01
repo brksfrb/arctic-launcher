@@ -169,6 +169,7 @@ public final class Looks {
 	private volatile Look localSkin;
 
 	private volatile boolean shareServer;
+	private volatile List<String> hiddenServers = Collections.emptyList();
 
 	public Looks(Platform platform, ClientConfig config, String baseUrl, String token) {
 		this.platform = platform;
@@ -186,6 +187,47 @@ public final class Looks {
 	/** Include the server address in check-ins (friends may see it). */
 	public void shareServer(boolean share) {
 		shareServer = share;
+	}
+
+	public void hiddenServers(List<String> servers) {
+		if (servers == null || servers.isEmpty()) {
+			hiddenServers = Collections.emptyList();
+			return;
+		}
+		List<String> norm = new ArrayList<String>(servers.size());
+		for (String raw : servers) {
+			String h = normalizeHost(raw);
+			if (!h.isEmpty()) norm.add(h);
+		}
+		hiddenServers = norm;
+	}
+
+	private static String normalizeHost(String raw) {
+		if (raw == null) return "";
+		String t = raw.trim().toLowerCase(java.util.Locale.ROOT);
+		if (t.startsWith("[")) {
+			int close = t.indexOf(']');
+			if (close > 1) t = t.substring(1, close);
+		} else {
+			int colon = t.indexOf(':');
+			if (colon >= 0) t = t.substring(0, colon);
+		}
+		while (t.endsWith(".")) t = t.substring(0, t.length() - 1);
+		return t;
+	}
+
+	private boolean isServerHidden(String server) {
+		List<String> hidden = hiddenServers;
+		if (hidden.isEmpty() || server == null) return false;
+		String host = normalizeHost(server);
+		if (host.isEmpty()) return false;
+		for (String pat : hidden) {
+			if (host.equals(pat) || (host.length() > pat.length() && host.endsWith(pat)
+					&& host.charAt(host.length() - pat.length() - 1) == '.')) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public void start() {
@@ -385,7 +427,7 @@ public final class Looks {
 		body.addProperty("as", as);
 		if (tab != null) body.addProperty("tab", tab);
 		String server = signedIn && as != null && shareServer ? platform.server() : null;
-		if (server != null && !"Singleplayer".equals(server)) {
+		if (server != null && !"Singleplayer".equals(server) && !isServerHidden(server)) {
 			body.addProperty("server", server);
 		}
 		// Keep address marks for older viewers and non-offline lookups.

@@ -1069,12 +1069,16 @@ impl ArcticApp {
             self.voice.forget_place();
         }
         let together = self.together_status();
+        let visible_server = self
+            .voice
+            .reported_server()
+            .filter(|server| !self.settings.is_server_hidden(server));
         self.discord.sync(
             self.settings.discord_presence,
             playing,
             together,
             self.settings.discord_show_server,
-            self.voice.reported_server(),
+            visible_server,
         );
         // Server changes arrive on the bridge while this window is in the
         // background. A slow tick is enough to notice them; Discord is only

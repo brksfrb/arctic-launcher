@@ -229,6 +229,7 @@ pub struct FriendsUi {
     seen_invites: HashSet<String>,
     settings_open: bool,
     name_edit: String,
+    hidden_server_draft: String,
     /// Where the player's own game went (for "Invite to my server").
     pub(crate) my_server: Option<String>,
     /// A recovery code just made (shown until the page is left).
@@ -501,7 +502,6 @@ impl ArcticApp {
                 self.friend_row(ui, friend);
             }
         });
-
     }
 
     /// "Add a friend": its own card at the top of the page, with your own code to give out.
@@ -798,6 +798,71 @@ impl ArcticApp {
                     .changed();
                 if changed {
                     self.friend_act(FriendAction::Update(None, s));
+                }
+                ui.add_space(10.0);
+                ui.label(RichText::new("Hidden servers").strong().color(p.text));
+                ui.label(
+                    RichText::new(
+                        "Never show these servers to friends or in Discord status (e.g. play.example.net).",
+                    )
+                    .small()
+                    .color(p.muted),
+                );
+                ui.add_space(4.0);
+                let mut add_now = false;
+                ui.horizontal(|ui| {
+                    let input = ui.add(
+                        egui::TextEdit::singleline(&mut self.friends.hidden_server_draft)
+                            .desired_width(220.0)
+                            .hint_text("play.example.net"),
+                    );
+                    if input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        add_now = true;
+                    }
+                    if widgets::button(ui, p, Some(Icon::Plus), "Hide", false).clicked() {
+                        add_now = true;
+                    }
+                });
+                if add_now {
+                    let draft = std::mem::take(&mut self.friends.hidden_server_draft);
+                    if self.settings.add_hidden_server(&draft) {
+                        self.persist_settings();
+                    }
+                }
+                if !self.settings.hidden_servers.is_empty() {
+                    ui.add_space(4.0);
+                    let mut remove_host: Option<String> = None;
+                    ui.horizontal_wrapped(|ui| {
+                        for host in &self.settings.hidden_servers {
+                            egui::Frame::NONE
+                                .fill(p.surface)
+                                .corner_radius(egui::CornerRadius::same(6))
+                                .inner_margin(egui::Margin::symmetric(8, 3))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        ui.label(RichText::new(host).small().color(p.text));
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    RichText::new("×").small().color(p.muted),
+                                                )
+                                                .frame(false),
+                                            )
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .clicked()
+                                        {
+                                            remove_host = Some(host.clone());
+                                        }
+                                    });
+                                });
+                        }
+                    });
+                    if let Some(host) = remove_host
+                        && self.settings.remove_hidden_server(&host)
+                    {
+                        self.persist_settings();
+                    }
                 }
                 ui.add_space(8.0);
                 if widgets::button(

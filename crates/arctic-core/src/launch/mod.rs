@@ -18,9 +18,9 @@ pub mod files;
 mod game_window;
 mod instance_probe;
 pub mod jvm_log;
-pub mod mesa;
 mod language;
 pub mod logparse;
+pub mod mesa;
 #[cfg(any(windows, test))]
 mod named_runtime;
 #[cfg(test)]
@@ -1464,6 +1464,7 @@ fn share_cosmetics_session(
             fancy: settings.client_fancy,
             style_set: settings.client_style_set,
             share_server: settings.share_server_with_friends,
+            hidden_servers: &settings.hidden_servers,
             proxy: &proxy,
             bridge,
             minecraft_refresh_at: account.minecraft_refresh_at(),
@@ -1672,7 +1673,12 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
                 req.account.is_microsoft(),
                 &user_args,
             ))
-            .chain(inst.mesa_dir.as_deref().into_iter().flat_map(mesa::jvm_flags))
+            .chain(
+                inst.mesa_dir
+                    .as_deref()
+                    .into_iter()
+                    .flat_map(mesa::jvm_flags),
+            )
             .chain(
                 proxy
                     .active()
@@ -2311,16 +2317,18 @@ mod tests {
         let flags = offline_authlib_flags(false, &[]);
         assert_eq!(flags.len(), 5);
         assert!(flags.iter().any(|f| f == "-Dminecraft.api.env=custom"));
-        assert!(flags
-            .iter()
-            .any(|f| f == "-Dminecraft.api.session.host=https://sessionserver.mojang.com"));
-        assert!(flags
-            .iter()
-            .any(|f| f == "-Dminecraft.api.services.host=https://invalid.invalid"));
+        assert!(
+            flags
+                .iter()
+                .any(|f| f == "-Dminecraft.api.session.host=https://sessionserver.mojang.com")
+        );
+        assert!(
+            flags
+                .iter()
+                .any(|f| f == "-Dminecraft.api.services.host=https://invalid.invalid")
+        );
 
         assert!(offline_authlib_flags(true, &[]).is_empty());
-        assert!(
-            offline_authlib_flags(false, &["-Dminecraft.api.env=staging".into()]).is_empty()
-        );
+        assert!(offline_authlib_flags(false, &["-Dminecraft.api.env=staging".into()]).is_empty());
     }
 }

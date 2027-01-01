@@ -104,6 +104,7 @@ public final class ArcticClient {
 		com.arcticlauncher.client.looks.AssetCache.init(new java.io.File(p.configDir().getAbsoluteFile().getParentFile(), ".arctic/cache/looks"));
 		looks = new Looks(p, config, serverUrl(session), session.token);
 		looks.shareServer(session.shareServer);
+		looks.hiddenServers(session.hiddenServers);
 		looks.start();
 		social = new com.arcticlauncher.client.social.Social(p, looks);
 		social.start();

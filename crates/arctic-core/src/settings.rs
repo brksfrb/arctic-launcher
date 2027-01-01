@@ -146,6 +146,9 @@ pub struct Settings {
     /// Friends may see which server you're on (last known from the Arctic
     /// server; until then, the game doesn't say).
     pub share_server_with_friends: bool,
+    /// Server hosts/domains never shown to Friends or in Discord Rich Presence.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_servers: Vec<String>,
     /// Ask before starting Minecraft just to join a server (the dialog's "Don't show again" turns it off).
     pub confirm_join_launch: bool,
     pub check_mods_for_malware: bool,
@@ -392,6 +395,7 @@ impl Default for Settings {
             client_style_set: 0,
             client_fancy: false,
             share_server_with_friends: false,
+            hidden_servers: Vec::new(),
             confirm_join_launch: true,
             check_mods_for_malware: true,
             exit_games_with_launcher: false,
@@ -503,6 +507,51 @@ impl Settings {
     }
 
     /// Mark a setting key as explicitly changed by the user.
+    /// Normalize a server address for blacklist comparison (lowercase, strip whitespace, `:port`, trailing `.`).
+    pub fn normalize_server_host(raw: &str) -> String {
+        let trimmed = raw.trim().to_ascii_lowercase();
+        let host = if let Some(rest) = trimmed.strip_prefix('[') {
+            rest.split_once(']').map_or(trimmed.as_str(), |(h, _)| h)
+        } else {
+            trimmed.split_once(':').map_or(trimmed.as_str(), |(h, _)| h)
+        };
+        host.trim_end_matches('.').to_owned()
+    }
+
+    /// True if `server` matches any host or parent domain in `hidden_servers`.
+    pub fn is_server_hidden(&self, server: &str) -> bool {
+        let host = Self::normalize_server_host(server);
+        if host.is_empty() {
+            return false;
+        }
+        self.hidden_servers.iter().any(|entry| {
+            let pat = Self::normalize_server_host(entry);
+            !pat.is_empty()
+                && (host == pat
+                    || (host.len() > pat.len()
+                        && host.ends_with(&pat)
+                        && host.as_bytes()[host.len() - pat.len() - 1] == b'.'))
+        })
+    }
+
+    /// Add a server host/domain to `hidden_servers`; returns true if added.
+    pub fn add_hidden_server(&mut self, raw: &str) -> bool {
+        let norm = Self::normalize_server_host(raw);
+        if norm.is_empty() || self.hidden_servers.iter().any(|e| Self::normalize_server_host(e) == norm) {
+            return false;
+        }
+        self.hidden_servers.push(norm);
+        true
+    }
+
+    /// Remove a server host/domain from `hidden_servers`; returns true if removed.
+    pub fn remove_hidden_server(&mut self, raw: &str) -> bool {
+        let norm = Self::normalize_server_host(raw);
+        let before = self.hidden_servers.len();
+        self.hidden_servers.retain(|e| Self::normalize_server_host(e) != norm);
+        self.hidden_servers.len() != before
+    }
+
     pub fn mark_explicit(&mut self, key: &str) {
         if !key.is_empty() {
             self.explicit.insert(key.to_owned());
@@ -1000,5 +1049,22 @@ mod tests {
             Settings::load(&dirs).unwrap().version_view,
             VersionView::Favorites
         );
+    }
+
+    #[test]
+    fn hidden_servers_matches_exact_port_and_subdomains() {
+        let mut s = Settings::default();
+        assert!(s.add_hidden_server("TempleSMP.FlashHosting.net:25565"));
+        assert!(!s.add_hidden_server("templesmp.flashhosting.net"));
+        assert!(s.is_server_hidden("templesmp.flashhosting.net"));
+        assert!(s.is_server_hidden("TEMPLESMP.FLASHHOSTING.NET:25565"));
+        assert!(!s.is_server_hidden("other.flashhosting.net"));
+
+        assert!(s.add_hidden_server("private.gg"));
+        assert!(s.is_server_hidden("smp.private.gg:25565"));
+        assert!(!s.is_server_hidden("notprivate.gg"));
+
+        assert!(s.remove_hidden_server("templesmp.flashhosting.net"));
+        assert!(!s.is_server_hidden("templesmp.flashhosting.net"));
     }
 }

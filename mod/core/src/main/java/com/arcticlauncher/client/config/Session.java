@@ -24,6 +24,7 @@ public final class Session {
 	public int bridgePort;
 	/** Friends may see which server we're on. */
 	public boolean shareServer;
+	public java.util.List<String> hiddenServers = java.util.Collections.emptyList();
 	public String bridgeSecret;
 	/** The launcher profile is signed in to an Arctic account. */
 	public boolean arcticSignedIn;
@@ -95,6 +96,17 @@ public final class Session {
 					number(o, "style_set"), proxy, proxySet);
 			Boolean share = bool(o, "share_server");
 			session.shareServer = share != null && share;
+			JsonElement hs = o.get("hidden_servers");
+			if (hs != null && hs.isJsonArray()) {
+				java.util.List<String> list = new java.util.ArrayList<String>();
+				for (JsonElement item : hs.getAsJsonArray()) {
+					if (item != null && item.isJsonPrimitive()) {
+						String v = item.getAsString().trim();
+						if (!v.isEmpty()) list.add(v);
+					}
+				}
+				session.hiddenServers = list;
+			}
 			session.arcticSignedIn = Boolean.TRUE.equals(bool(o, "arctic_signed_in"));
 			session.language = string(o, "language");
 			session.minecraftRefreshAt = number(o, "minecraft_refresh_at");

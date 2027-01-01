@@ -1886,6 +1886,8 @@ pub struct ModSession<'a> {
     pub minecraft_refresh_at: Option<u64>,
     /// The game may tell the Arctic server (for friends) which server it's on.
     pub share_server: bool,
+    /// Server hosts/domains never shared with Friends.
+    pub hidden_servers: &'a [String],
     /// A duel to start from the title screen (see `QuickPlay::Duel`).
     pub duel: Option<serde_json::Value>,
     /// A replay to watch from the title screen (see `QuickPlay::Replay`).
@@ -1910,6 +1912,7 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
         bridge,
         minecraft_refresh_at,
         share_server,
+        hidden_servers,
         duel,
         replay,
         language,
@@ -1940,6 +1943,7 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
         "bridge": bridge,
         "minecraft_refresh_at": minecraft_refresh_at,
         "share_server": share_server,
+        "hidden_servers": hidden_servers,
         "duel": duel,
         "replay": replay,
         "language": language,
@@ -2071,6 +2075,7 @@ mod tests {
                 bridge: None,
                 minecraft_refresh_at: None,
                 share_server: false,
+                hidden_servers: &[],
                 duel: None,
                 replay: None,
                 language: "",
@@ -2953,10 +2958,9 @@ mod tests {
         assert_eq!(look.variant(), Variant::Slim);
         assert_eq!(look.cape, None);
         assert_eq!(look.nametag, None);
-        let with_tag: Look = serde_json::from_str(
-            r#"{"skin":null,"cape":null,"nametag":{"name_mode":"rainbow"}}"#,
-        )
-        .unwrap();
+        let with_tag: Look =
+            serde_json::from_str(r#"{"skin":null,"cape":null,"nametag":{"name_mode":"rainbow"}}"#)
+                .unwrap();
         let tag = with_tag.nametag.expect("nametag parsed");
         assert_eq!(tag.name_mode, "rainbow");
         assert_eq!(tag.badge_anim, "none");
