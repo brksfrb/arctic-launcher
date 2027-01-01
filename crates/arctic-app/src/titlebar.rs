@@ -29,16 +29,129 @@ fn hwnd_of(window: &impl HasWindowHandle) -> Option<windows_sys::Win32::Foundati
     Some(win32.hwnd.get() as windows_sys::Win32::Foundation::HWND)
 }
 
+/// Make the Windows window truly captionless. Call once, right after the window exists.
+///
+/// With `with_decorations(false)` winit still creates the window with `WS_CAPTION`
+/// (winit `window_state.rs` `to_window_styles`) and only hides the caption by answering
+/// `WM_NCCALCSIZE(TRUE)` with "client = whole window". The style still says "this window
+/// has a ~31 px caption", and `WM_NCCALCSIZE(FALSE)` queries are passed to DefWindowProc,
+/// which answers with the caption inset. Some WGL drivers (seen on Intel iGPUs) place the
+/// OpenGL image by that caption: the frame lands one caption height too low (black strip
+/// on top, bottom cut off) while mouse input stays relative to the real client area,
+/// so every click hits one caption height above what is drawn.
+///
+/// The subclass keeps `WS_CAPTION` out of the style for good (winit rewrites the style
+/// on every maximize/minimize/visibility change), answers `WM_NCCALCSIZE(FALSE)` the same
+/// way winit answers `TRUE`, and limits maximize to the monitor work area (Windows
+/// maximizes captionless windows over the taskbar). `WS_THICKFRAME` and the min/max boxes
+/// stay, so resizing, Snap, the DWM shadow and Windows 11 rounded corners keep working.
+#[cfg(windows)]
+pub fn install_frameless(window: &impl HasWindowHandle) {
+    use windows_sys::Win32::UI::Shell::SetWindowSubclass;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GWL_STYLE, GetWindowLongPtrW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WS_CAPTION,
+    };
+
+    let Some(hwnd) = hwnd_of(window) else {
+        return;
+    };
+    // SAFETY: `hwnd` is the live top-level window owned by eframe, and this runs on the
+    // thread that created it (eframe's app creator), as SetWindowSubclass requires.
+    unsafe {
+        if SetWindowSubclass(hwnd, Some(frameless_proc), FRAMELESS_SUBCLASS_ID, 0) == 0 {
+            log::warn!("SetWindowSubclass failed; native caption may show on some GPUs"); // i18n-ignore: log
+            return;
+        }
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        if style & WS_CAPTION as isize != 0 {
+            // From here on WM_STYLECHANGING keeps it out of every winit style update.
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style & !(WS_CAPTION as isize));
+        }
+        // Recompute the frame (WM_NCCALCSIZE) with the new style.
+        SetWindowPos(
+            hwnd,
+            core::ptr::null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE
+                | SWP_NOSIZE
+                | SWP_NOZORDER
+                | SWP_NOOWNERZORDER
+                | SWP_NOACTIVATE
+                | SWP_FRAMECHANGED,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+pub fn install_frameless(_window: &impl HasWindowHandle) {}
+
+#[cfg(windows)]
+const FRAMELESS_SUBCLASS_ID: usize = 0x4152_4354; // "ARCT"
+
+#[cfg(windows)]
+unsafe extern "system" fn frameless_proc(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    msg: u32,
+    wparam: windows_sys::Win32::Foundation::WPARAM,
+    lparam: windows_sys::Win32::Foundation::LPARAM,
+    _id: usize,
+    _data: usize,
+) -> windows_sys::Win32::Foundation::LRESULT {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    };
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GWL_STYLE, MINMAXINFO, STYLESTRUCT, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY,
+        WM_STYLECHANGING, WS_CAPTION,
+    };
+
+    // SAFETY (whole body): Windows passes valid pointers for these messages' lparam.
+    match msg {
+        WM_STYLECHANGING if wparam as i32 == GWL_STYLE => {
+            let style = unsafe { &mut *(lparam as *mut STYLESTRUCT) };
+            style.styleNew &= !WS_CAPTION;
+        }
+        // winit answers the TRUE form itself; make the FALSE form agree ("client = window")
+        // instead of letting DefWindowProc subtract a frame.
+        WM_NCCALCSIZE if wparam == 0 => return 0,
+        WM_GETMINMAXINFO => {
+            // Let winit fill the min/max track sizes first.
+            let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+            let info = unsafe { &mut *(lparam as *mut MINMAXINFO) };
+            let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+            let mut mi = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..unsafe { core::mem::zeroed() }
+            };
+            if unsafe { GetMonitorInfoW(monitor, &mut mi) } != 0 {
+                let (work, mon) = (mi.rcWork, mi.rcMonitor);
+                info.ptMaxPosition.x = work.left - mon.left;
+                info.ptMaxPosition.y = work.top - mon.top;
+                info.ptMaxSize.x = work.right - work.left;
+                info.ptMaxSize.y = work.bottom - work.top;
+            }
+            return result;
+        }
+        WM_NCDESTROY => unsafe {
+            RemoveWindowSubclass(hwnd, Some(frameless_proc), FRAMELESS_SUBCLASS_ID);
+        },
+        _ => {}
+    }
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
 #[cfg(windows)]
 pub fn apply(window: &impl HasWindowHandle, p: &Palette) {
     use windows_sys::Win32::Graphics::Dwm::{
         DWMWA_BORDER_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
         DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmSetWindowAttribute,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        IsZoomed, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-        SetWindowPos,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::IsZoomed;
 
     let Some(hwnd) = hwnd_of(window) else {
         return;
@@ -60,10 +173,8 @@ pub fn apply(window: &impl HasWindowHandle, p: &Palette) {
             log::debug!("DwmSetWindowAttribute({attribute}) failed: {hr:#x}");
         }
     };
-    // Do NOT set DWMWA_CAPTION_COLOR / DWMWA_TEXT_COLOR on a borderless winit window:
-    // winit keeps WS_CAPTION under the hood (for Snap/animations), and setting caption
-    // color prompts DWM on some Windows 11 / high-DPI setups to paint a dark native
-    // caption strip above the OpenGL client area (which also shifts click coordinates).
+    // No DWMWA_CAPTION_COLOR / DWMWA_TEXT_COLOR: the window has no native caption
+    // (see `install_frameless`), so there is nothing for them to color.
     set(
         DWMWA_USE_IMMERSIVE_DARK_MODE,
         (&dark as *const i32).cast(),
@@ -80,33 +191,18 @@ pub fn apply(window: &impl HasWindowHandle, p: &Palette) {
         (&border as *const u32).cast(),
         size_of::<u32>(),
     );
-    // Re-run WM_NCCALCSIZE so DWM and winit agree on the frameless client rect.
-    unsafe {
-        SetWindowPos(
-            hwnd,
-            core::ptr::null_mut(),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-        );
-    }
 }
 
 #[cfg(not(windows))]
 pub fn apply(_window: &impl HasWindowHandle, _p: &Palette) {}
 
-/// Keep Windows 11 corner rounding and the frameless DWM frame in sync whenever
-/// the window transitions between maximized and restored.
+/// Keep Windows 11 corner rounding in sync whenever the window transitions
+/// between maximized and restored.
 #[cfg(windows)]
 pub fn sync_maximized(window: &impl HasWindowHandle, maximized: bool) {
     use std::sync::atomic::{AtomicI8, Ordering};
     use windows_sys::Win32::Graphics::Dwm::{
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmSetWindowAttribute,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
     };
 
     static LAST: AtomicI8 = AtomicI8::new(-1);
@@ -128,15 +224,6 @@ pub fn sync_maximized(window: &impl HasWindowHandle, maximized: bool) {
             DWMWA_WINDOW_CORNER_PREFERENCE as u32,
             (&corner as *const i32).cast(),
             size_of::<i32>() as u32,
-        );
-        SetWindowPos(
-            hwnd,
-            core::ptr::null_mut(),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
     }
 }

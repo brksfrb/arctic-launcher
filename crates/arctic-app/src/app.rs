@@ -325,6 +325,8 @@ impl ArcticApp {
         startup: StartupOptions,
         forwarded: std::sync::mpsc::Receiver<Vec<String>>,
     ) -> Self {
+        // Before the first frame is shown: drop the hidden native caption (Windows).
+        crate::titlebar::install_frameless(cc);
         egui_extras::install_image_loaders(&cc.egui_ctx);
         crate::fonts::install_ui(&cc.egui_ctx);
         // Ctrl +/- would scale the whole UI; the layout isn't made for that.
