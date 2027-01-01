@@ -38,7 +38,45 @@ pub struct RecentWorlds {
     key: String,
     read_at: f64,
     list: Vec<World>,
-    pending: Option<Receiver<Vec<World>>>,
+    pending: Option<(String, Receiver<Vec<World>>)>,
+}
+
+impl RecentWorlds {
+    /// Drain a finished background scan, ignoring results whose saves folder no longer matches.
+    fn poll(&mut self) {
+        let Some((pending_key, rx)) = &self.pending else {
+            return;
+        };
+        if *pending_key != self.key {
+            self.pending = None;
+            return;
+        }
+        match rx.try_recv() {
+            Ok(found) => {
+                self.list = found;
+                self.pending = None;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.pending = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+    }
+
+    /// Update the active saves folder / refresh clock and return whether a new scan should start.
+    fn prepare_scan(&mut self, key: String, now: f64) -> bool {
+        let switched = self.key != key;
+        if !switched && now - self.read_at <= REFRESH {
+            return false;
+        }
+        self.key = key;
+        self.read_at = now;
+        if switched {
+            self.list.clear();
+            self.pending = None;
+        }
+        self.pending.is_none()
+    }
 }
 
 impl ArcticApp {
@@ -47,30 +85,17 @@ impl ArcticApp {
         let now = ui.input(|i| i.time);
         let saves = self.selected_instance().game_dir(&self.dirs).join("saves");
         let key = saves.display().to_string();
-        if let Some(rx) = &self.recent_worlds.pending
-            && let Ok(found) = rx.try_recv()
-        {
-            self.recent_worlds.list = found;
-            self.recent_worlds.pending = None;
-        }
-        if self.recent_worlds.key != key || now - self.recent_worlds.read_at > REFRESH {
-            let switched = self.recent_worlds.key != key;
-            self.recent_worlds.key = key;
-            self.recent_worlds.read_at = now;
-            if switched {
-                self.recent_worlds.list.clear();
-            }
-            if self.recent_worlds.pending.is_none() {
-                let (tx, rx) = mpsc::channel();
-                self.recent_worlds.pending = Some(rx);
-                let ctx = ui.ctx().clone();
-                std::thread::spawn(move || {
-                    let found: Vec<World> = worlds::list(&saves).into_iter().take(SHOWN).collect();
-                    if tx.send(found).is_ok() {
-                        ctx.request_repaint();
-                    }
-                });
-            }
+        self.recent_worlds.poll();
+        if self.recent_worlds.prepare_scan(key.clone(), now) {
+            let (tx, rx) = mpsc::channel();
+            self.recent_worlds.pending = Some((key, rx));
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let found: Vec<World> = worlds::list(&saves).into_iter().take(SHOWN).collect();
+                if tx.send(found).is_ok() {
+                    ctx.request_repaint();
+                }
+            });
         }
         if self.recent_worlds.list.is_empty() {
             return;
@@ -219,5 +244,46 @@ mod tests {
         assert_eq!(ago(at(90_000)), "Yesterday");
         assert_eq!(ago(at(400_000)), "4 days ago");
         assert_eq!(ago(None), "");
+    }
+
+    #[test]
+    fn instance_switch_drops_stale_world_scan() {
+        let mut rw = RecentWorlds::default();
+        assert!(rw.prepare_scan("inst-a/saves".into(), 1.0));
+        let (tx_a, rx_a) = mpsc::channel();
+        rw.pending = Some(("inst-a/saves".into(), rx_a));
+
+        // Switch to instance B before A finishes scanning.
+        assert!(rw.prepare_scan("inst-b/saves".into(), 1.1));
+        let (tx_b, rx_b) = mpsc::channel();
+        rw.pending = Some(("inst-b/saves".into(), rx_b));
+
+        // A finishes late: its receiver was already dropped, so send fails cleanly.
+        let world_a = World {
+            folder: "world_a".into(),
+            path: std::path::PathBuf::from("inst-a/saves/world_a"),
+            name: "World A".into(),
+            icon: None,
+            last_played: None,
+            size: 0,
+        };
+        assert!(tx_a.send(vec![world_a]).is_err());
+        rw.poll();
+        assert!(rw.list.is_empty());
+
+        // B finishes: only B's world is displayed.
+        let world_b = World {
+            folder: "world_b".into(),
+            path: std::path::PathBuf::from("inst-b/saves/world_b"),
+            name: "World B".into(),
+            icon: None,
+            last_played: None,
+            size: 0,
+        };
+        tx_b.send(vec![world_b]).unwrap();
+        rw.poll();
+        assert_eq!(rw.list.len(), 1);
+        assert_eq!(rw.list[0].folder, "world_b");
+        assert!(rw.pending.is_none());
     }
 }
