@@ -36,10 +36,19 @@ pub struct Libraries {
 pub fn resolve_libraries(dirs: &DataDirs, version: &VersionJson, env: &RuleEnv) -> Libraries {
     let mut out = Libraries::default();
     let mut seen = HashSet::new();
+    // Legacy Minecraft versions (e.g. 1.5.2) include shaded `org.ow2.asm:asm-all:4.1`, while
+    // Fabric Loader supplies modular `org.ow2.asm:asm:9.x`. Putting both on the classpath makes
+    // Fabric refuse to start with "duplicate ASM classes found on classpath" (crash #1344).
+    let has_modular_asm = version
+        .libraries
+        .iter()
+        .filter(|l| rules_allow(l.rules.as_deref(), env))
+        .any(|l| l.name.starts_with("org.ow2.asm:asm:"));
     for lib in version
         .libraries
         .iter()
         .filter(|l| rules_allow(l.rules.as_deref(), env))
+        .filter(|l| !(has_modular_asm && l.name.starts_with("org.ow2.asm:asm-all:")))
     {
         if let Some(artifact) = main_artifact(lib)
             && let Some(job) = library_job(dirs, lib, &artifact, None)
@@ -1046,5 +1055,36 @@ mod tests {
         assert!(repair.check(&[job], &[], None).is_err());
         drop(repair);
         assert!(dirs.cache().join(REPAIR_MARK).is_file());
+    }
+
+    #[test]
+    fn modular_asm_drops_legacy_asm_all_from_classpath() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path().to_path_buf());
+        let env = RuleEnv::current();
+        let with_fabric: VersionJson = serde_json::from_value(serde_json::json!({
+            "id": "1.5.2-fabric",
+            "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+            "libraries": [
+                {"name": "org.ow2.asm:asm:9.6", "url": "https://maven.fabricmc.net/"},
+                {"name": "org.ow2.asm:asm-all:4.1", "url": "https://libraries.minecraft.net/"}
+            ]
+        }))
+        .unwrap();
+        let libs = resolve_libraries(&dirs, &with_fabric, &env);
+        assert!(libs.classpath.iter().any(|p| p.to_string_lossy().contains("asm-9.6.jar")));
+        assert!(!libs.classpath.iter().any(|p| p.to_string_lossy().contains("asm-all-4.1.jar")));
+
+        // Vanilla 1.5.2 (no modular asm) keeps asm-all.
+        let vanilla: VersionJson = serde_json::from_value(serde_json::json!({
+            "id": "1.5.2",
+            "mainClass": "net.minecraft.launchwrapper.Launch",
+            "libraries": [
+                {"name": "org.ow2.asm:asm-all:4.1", "url": "https://libraries.minecraft.net/"}
+            ]
+        }))
+        .unwrap();
+        let libs_vanilla = resolve_libraries(&dirs, &vanilla, &env);
+        assert!(libs_vanilla.classpath.iter().any(|p| p.to_string_lossy().contains("asm-all-4.1.jar")));
     }
 }

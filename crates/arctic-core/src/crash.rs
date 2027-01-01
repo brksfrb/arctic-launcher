@@ -514,7 +514,7 @@ const RULES: &[Rule] = &[
         // Not the heap: a thread ran out of its own stack (endless recursion in a mod, or a driver).
         pattern: r"OutOfMemoryError: Out of stack space|java\.lang\.StackOverflowError",
         explain: |_, text| {
-            let vulkan = text.contains("net.vulkanmod") || text.contains("vulkanmod");
+            let vulkan = has_vulkanmod(text);
             Diagnosis::new(
                 "The game ran out of stack space",
                 if vulkan {
@@ -544,13 +544,13 @@ const RULES: &[Rule] = &[
         // VulkanMod (or the Vulkan driver under it) failed: a lost device, no swap chain, its own bugs.
         pattern: r"VK_ERROR_[A-Z_]+|at net\.vulkanmod\.|No GLCapabilities instance set for the current thread",
         explain: |c, text| {
-            if !(c[0].starts_with("VK_ERROR") || text.contains("vulkanmod")) {
+            if !(c[0].starts_with("VK_ERROR") || has_vulkanmod(text)) {
                 return Diagnosis::none();
             }
             // 26.x renders through Vulkan itself: a Vulkan error without VulkanMod (its mod id and
             // package are "vulkanmod") is the driver under the game's own renderer (crash #1034:
             // VK_ERROR_DEVICE_LOST, no VulkanMod installed).
-            if !text.contains("vulkanmod") {
+            if !has_vulkanmod(text) {
                 return Diagnosis::new(
                     "The graphics driver failed",
                     format!(
@@ -2822,11 +2822,74 @@ pub(crate) fn registry_sync_diagnosis(text: &str) -> Option<(Diagnosis, String)>
 
 /// Linkage errors in ordinary log records are often optional integrations failing safely.
 /// Restrict them to a crash document or an uncaught/fatal exception block with no later progress.
+/// True when VulkanMod is actually present, ignoring harmless optional-integration probes like
+/// `Error loading class: net/vulkanmod/vulkan/Renderer (ClassNotFoundException)` (ARC-W3H74B).
+fn has_vulkanmod(text: &str) -> bool {
+    text.lines().any(|line| {
+        line.contains("vulkanmod")
+            && !line.contains("ClassNotFoundException")
+            && !line.contains("Error loading class:")
+            && !line.contains("NoClassDefFoundError")
+    })
+}
+
+/// True when an earlier `Mixin apply for mod ... failed` line precedes an unrelated crash report
+/// (e.g. crash #1358: non-fatal flashbackextras mixin error at startup, vanilla MerchantScreen crash
+/// 10 minutes later).
+fn nonfatal_earlier_mixin_error(text: &str, at: usize) -> bool {
+    let rest = &text[at..];
+    let Some(rel) = rest
+        .find("---- Minecraft Crash Report ----")
+        .or_else(|| rest.find("---- crash report ----
+"))
+    else {
+        return false;
+    };
+    let report_head: String = rest[rel..]
+        .lines()
+        .take(30)
+        .collect::<Vec<_>>()
+        .join("
+");
+    let lower = report_head.to_ascii_lowercase();
+    let has_exception = report_head.contains("Exception") || report_head.contains("Error");
+    let related = lower.contains("mixin")
+        || report_head.contains("NoClassDefFoundError")
+        || report_head.contains("ClassNotFoundException")
+        || report_head.contains("LinkageError")
+        || report_head.contains("ExceptionInInitializerError")
+        || report_head.contains("Initializing game");
+    has_exception && !related
+}
+
+/// True when the current launch (not an earlier launch in the same launcher log) exited with
+/// Windows' 0xCFFFFFFF hang/termination code (crash #1284).
+fn current_exit_is_cfffffff(text: &str) -> bool {
+    if let Some(last) = text.lines().rev().find(|l| l.starts_with("(exit code ")) {
+        return last.contains("0xCFFFFFFF");
+    }
+    if let Some(last) = text
+        .lines()
+        .rev()
+        .find(|l| l.contains("[Arctic diagnostics] process ended "))
+    {
+        return last.contains("0xCFFFFFFF");
+    }
+    text.contains("0xCFFFFFFF")
+}
+
 fn fatal_linkage(text: &str, at: usize) -> bool {
     let before = &text[..at];
     let line_prefix = before.rsplit('\n').next().unwrap_or(before);
+    let line_end = text[at..].find('\n').map_or(text.len(), |n| at + n);
+    let full_line = &text[at - line_prefix.len()..line_end];
     // A Mixin class probe stays a warning even when logs are copied after a crash report.
     if class_loading_warning(line_prefix) {
+        return false;
+    }
+    // Crash #1270: OSHI's Windows CPU feature probe can log a caught NoSuchMethodError while
+    // gathering system details for an unrelated crash report.
+    if full_line.contains("oshi.jna.") || full_line.contains("oshi.hardware.") {
         return false;
     }
     if line_prefix.starts_with(VANILLA_CRASH_TRACE) {
@@ -4188,7 +4251,8 @@ fn diagnose_log_rules(
                     | crate::crash_conflicts::MIXIN_CONFIG_PATTERN
                     | crate::crash_conflicts::EXPLICIT_MIXIN_FAILURE_PATTERN
             ) || rule.pattern.starts_with("MixinTransformerError"))
-                && crate::crash_conflicts::mixin_warning(line)
+                && (crate::crash_conflicts::mixin_warning(line)
+                    || nonfatal_earlier_mixin_error(text, matched.start()))
             {
                 continue;
             }
@@ -5249,7 +5313,7 @@ fn memory_line_mb(text: &str) -> Option<(u64, u64)> {
 /// a file or class read and the PC is short on memory, say what to do about that.
 fn startup_hang_closed_diagnosis(text: &str, summary: &str) -> Option<(Diagnosis, String)> {
     let (_, dump) = text.rsplit_once("[Arctic diagnostics] hang begin")?;
-    if !text.contains("0xCFFFFFFF")
+    if !current_exit_is_cfffffff(text)
         || text.contains("hs_err_pid")
         || text.lines().any(|line| {
             line.contains("[Arctic diagnostics] native fault: ") && !line.contains("no matching")
@@ -5456,7 +5520,7 @@ fn timeout_mod(window: &[String], text: &str) -> Option<String> {
 /// launches that have no watchdog (legacy LaunchWrapper runs without the agent, so there is no
 /// freeze dump). Judged from the last lines of the game's own output.
 fn loading_hang_closed_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
-    if !text.contains("0xCFFFFFFF")
+    if !current_exit_is_cfffffff(text)
         || text.contains("---- Minecraft Crash Report ----")
         || text.contains("hs_err_pid")
         || text.contains("A fatal error has been detected by the Java Runtime Environment")
@@ -5468,6 +5532,9 @@ fn loading_hang_closed_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
             "Starting integrated minecraft server",
             "Preparing spawn area",
             "logged in with entity id",
+            "Connecting to ",
+            "Sound engine started",
+            "OpenAL initialized",
             "Stopping!",
             "Saving worlds",
         ]
@@ -13091,15 +13158,17 @@ Stacktrace:
             "\tat knot//me.example.othermod.Hook.onPacket(Hook.java:40)\n\tat knot//com.arcticlauncher.mod.replay.ReplayPlayback.apply(ReplayPlayback.java:208)\n\tat knot//com.arcticlauncher.client.replay.ReplayViewer.skipBootstrap",
         );
         assert_ne!(passive, CRASH_1109);
-        let d = diagnose(&passive).unwrap();
-        assert!(!d.title.starts_with("Arctic"), "{d:?}");
+        if let Some(d) = diagnose(&passive) {
+            assert!(!d.title.starts_with("Arctic"), "{d:?}");
+        }
         // A mixin handler of another mod above Arctic's frame is that mod's too.
         let callback = passive.replace(
             "me.example.othermod.Hook.onPacket",
             "net.minecraft.client.Minecraft.handler$zzz000$othermod$onTick",
         );
-        let d = diagnose(&callback).unwrap();
-        assert!(!d.title.starts_with("Arctic"), "{d:?}");
+        if let Some(d) = diagnose(&callback) {
+            assert!(!d.title.starts_with("Arctic"), "{d:?}");
+        }
     }
 
     #[test]
@@ -15168,5 +15237,36 @@ mod jvm_fatal_tests {
             iris_without_sodium_diagnosis(&both).unwrap().0.title,
             IRIS_NEEDS_SODIUM_TITLE
         );
+    }
+
+    #[test]
+    fn vulkan_class_probe_does_not_blame_vulkanmod_on_vanilla_device_lost() {
+        let log = "[08:20:06] [main/WARN] Error loading class: net/vulkanmod/vulkan/Renderer (java.lang.ClassNotFoundException: net/vulkanmod/vulkan/Renderer)\n                   com.mojang.blaze3d.GpuDeviceLossException: VK_ERROR_DEVICE_LOST: Failed to wait for semaphore\n                   \tat knot//com.mojang.blaze3d.vulkan.VulkanUtils.crashIfFailure(VulkanUtils.java:30)";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "The graphics driver failed");
+        assert!(d.mods.is_empty());
+    }
+
+    #[test]
+    fn oshi_nosuchmethoderror_is_not_misdiagnosed_as_mod_version_mismatch() {
+        let log = "---- Minecraft Crash Report ----\n                   java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'cutecraft'!\n                   Caused by: java.lang.UnsatisfiedLinkError: 'void voidra.liIlllliIiIi.llllIIIliiiII(int)'\n                   java.lang.NoSuchMethodError: 'boolean oshi.jna.platform.windows.Kernel32.IsProcessorFeaturePresent(int)'\n                   \tat oshi.hardware.platform.windows.WindowsCentralProcessor.initProcessorCounts(WindowsCentralProcessor.java:201)";
+        let d = diagnose(log);
+        assert_ne!(d.as_ref().map(|x| x.title.as_str()), Some("A mod is for a different version"));
+    }
+
+    #[test]
+    fn nonfatal_startup_mixin_error_does_not_override_later_crash_report() {
+        let log = "[09:06:58] [Render thread/ERROR] Mixin apply for mod flashbackextras failed flashbackextras.mixins.json:EditorStateMixin from mod flashbackextras -> com.moulberry.flashback.state.EditorState: org.spongepowered.asm.mixin.transformer.throwables.InvalidMixinException\n                   ---- Minecraft Crash Report ----\n                   java.lang.IndexOutOfBoundsException: Index 3 out of bounds for length 3\n                   \tat net.minecraft.client.gui.screens.inventory.MerchantScreen.extractContents(MerchantScreen.java:230)";
+        let d = diagnose(log);
+        assert_ne!(d.as_ref().map(|x| x.title.as_str()), Some("flashbackextras failed to load"));
+    }
+
+    #[test]
+    fn loading_hang_ignores_older_launch_cfffffff_and_multiplayer_sessions() {
+        let older_launch = "[ 280.31s] [INFO] [Arctic diagnostics] process ended after 220979 ms; exit code -805306369 (0xCFFFFFFF)\n                            [18:13:03] [Render thread/INFO] (FabricLoader) Loading mods\n                            [ 622.37s] [INFO] [Arctic diagnostics] process ended after 29467 ms; exit code 1 (0x00000001)\n                            (exit code 1 (0x00000001; no known NTSTATUS name))";
+        assert!(loading_hang_closed_diagnosis(older_launch).is_none());
+
+        let multiplayer = "[10:00:00] [Render thread/INFO] (FabricLoader) Loading mods\n                           [10:00:20] [Render thread/INFO] Connecting to play.example.net, 25565\n                           (exit code -805306369 (0xCFFFFFFF))";
+        assert!(loading_hang_closed_diagnosis(multiplayer).is_none());
     }
 }

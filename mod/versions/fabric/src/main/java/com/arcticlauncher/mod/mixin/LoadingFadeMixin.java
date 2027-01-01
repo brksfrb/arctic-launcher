@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.ModifyConstant;
  * screen can be used, though the title screen is already there underneath. A short fade shows the
  * same thing and hands the screen over about 0.85 s sooner.
  */
-@Mixin(targets = "net.minecraft.client.gui.screens.LoadingOverlay")
+@Mixin(targets = "net.minecraft.client.gui.screens.LoadingOverlay", priority = 1500)
 abstract class LoadingFadeMixin {
 	//#if MC >= 26.4
 	// 26.4 moved the fade's length into fadeOutAnim(); extractRenderState no longer has the constant.

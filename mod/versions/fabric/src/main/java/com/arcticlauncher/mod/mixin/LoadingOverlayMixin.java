@@ -82,6 +82,11 @@ abstract class LoadingOverlayMixin {
 		if (!arctic$ours()) {
 			return;
 		}
+		//#if MC >= 1.20
+		if (graphics == null || graphics.pose() == null) {
+			return;
+		}
+		//#endif
 		ci.cancel();
 		long now = Util.getMillis();
 		if (fadeIn && fadeInStart == -1L) {
