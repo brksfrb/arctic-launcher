@@ -50,7 +50,8 @@ pub fn install_frameless(window: &impl HasWindowHandle) {
     use windows_sys::Win32::UI::Shell::SetWindowSubclass;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GWL_STYLE, GetWindowLongPtrW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WS_CAPTION,
+        SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WS_BORDER,
+        WS_CAPTION, WS_THICKFRAME,
     };
 
     let Some(hwnd) = hwnd_of(window) else {
@@ -63,10 +64,12 @@ pub fn install_frameless(window: &impl HasWindowHandle) {
             log::warn!("SetWindowSubclass failed; native caption may show on some GPUs"); // i18n-ignore: log
             return;
         }
+        let frame_bits = (WS_CAPTION | WS_THICKFRAME | WS_BORDER) as isize;
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-        if style & WS_CAPTION as isize != 0 {
-            // From here on WM_STYLECHANGING keeps it out of every winit style update.
-            SetWindowLongPtrW(hwnd, GWL_STYLE, style & !(WS_CAPTION as isize));
+        if style & frame_bits != 0 {
+            // From here on WM_STYLECHANGING keeps all non-client frame bits out of every
+            // winit style update so WGL drivers compute a 0px frame inset on all edges.
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style & !frame_bits);
         }
         // Recompute the frame (WM_NCCALCSIZE) with the new style.
         SetWindowPos(
@@ -107,14 +110,14 @@ unsafe extern "system" fn frameless_proc(
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GWL_STYLE, MINMAXINFO, STYLESTRUCT, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCDESTROY,
-        WM_STYLECHANGING, WS_CAPTION,
+        WM_STYLECHANGING, WS_BORDER, WS_CAPTION, WS_THICKFRAME,
     };
 
     // SAFETY (whole body): Windows passes valid pointers for these messages' lparam.
     match msg {
         WM_STYLECHANGING if wparam as i32 == GWL_STYLE => {
             let style = unsafe { &mut *(lparam as *mut STYLESTRUCT) };
-            style.styleNew &= !WS_CAPTION;
+            style.styleNew &= !(WS_CAPTION | WS_THICKFRAME | WS_BORDER);
         }
         // winit answers the TRUE form itself; make the FALSE form agree ("client = window")
         // instead of letting DefWindowProc subtract a frame.
