@@ -148,7 +148,10 @@ public final class Looks {
 	 * the session file later and is read from there. Off after an account switch, which sets the token itself.
 	 */
 	private volatile boolean waitingForLauncher;
+	private static final long RE_SIGN_IN_COOLDOWN_MS = TimeUnit.MINUTES.toMillis(5);
 	private volatile long lastSessionRead;
+	private volatile long lastReSignInAttempt;
+	private volatile String rejectedToken;
 	private volatile long lastCheckIn;
 	/** The in-world UUID last reported (compact), or null when not in a world. */
 	private volatile String playingAs;
@@ -289,6 +292,13 @@ public final class Looks {
 				// Show our own snowflake without waiting for the cache.
 				if (inWorld.version() != 3 || !inWorld.equals(ownId())) players.remove(inWorld);
 				want(inWorld);
+			}
+		} catch (Http.Failed e) {
+			checkInAt = now;
+			checkInResult = "failed: " + e;
+			platform.log(false, "Arctic check-in: " + e);
+			if (e.status == 401 && session != null) {
+				recoverExpiredToken(session, now);
 			}
 		} catch (Exception e) {
 			checkInAt = now;
@@ -766,6 +776,8 @@ public final class Looks {
 		}
 		ownLookRetryAt = 0;
 		playingAs = null;
+		lastReSignInAttempt = 0;
+		rejectedToken = null;
 		lastCheckIn = 0;
 		players.clear();
 		want(platform.playerId());
@@ -781,13 +793,65 @@ public final class Looks {
 		lastSessionRead = now;
 		String late = com.arcticlauncher.client.config.Session.read(platform.configDir()).token;
 		synchronized (this) {
-			if (Looks.isToken(late) && token == null && waitingForLauncher) {
+			if (Looks.isToken(late) && !late.equals(rejectedToken) && token == null && waitingForLauncher) {
 				token = late;
 				waitingForLauncher = false;
 				lastCheckIn = 0;
 				want(platform.playerId());
 				version.incrementAndGet();
 			}
+		}
+	}
+
+	/**
+	 * A check-in got HTTP 401 (expired or rotated Arctic token). Drop the rejected token,
+	 * adopt a newer launcher session if one was written, or re-authenticate via Mojang so
+	 * presence recovers without restarting; if neither yields a token, leave {@code token}
+	 * null so subsequent check-ins fall back to guest badge presence instead of looping on 401.
+	 */
+	private void recoverExpiredToken(String rejected, long now) {
+		String late = com.arcticlauncher.client.config.Session.read(platform.configDir()).token;
+		synchronized (this) {
+			if (!Objects.equals(rejected, token)) {
+				return;
+			}
+			if (Looks.isToken(late) && !late.equals(rejected)) {
+				token = late;
+				waitingForLauncher = false;
+				lastCheckIn = 0;
+				playingAs = null;
+				reportedTab = null;
+				version.incrementAndGet();
+				return;
+			}
+			rejectedToken = rejected;
+			token = null;
+			waitingForLauncher = true;
+			lastCheckIn = 0;
+			playingAs = null;
+			reportedTab = null;
+			version.incrementAndGet();
+		}
+		UUID account = ownId();
+		if (account == null || account.version() == 3) {
+			return;
+		}
+		if (now - lastReSignInAttempt < RE_SIGN_IN_COOLDOWN_MS) {
+			return;
+		}
+		lastReSignInAttempt = now;
+		try {
+			signInWithMojang();
+			synchronized (this) {
+				if (token != null) {
+					waitingForLauncher = false;
+					lastCheckIn = 0;
+					version.incrementAndGet();
+				}
+			}
+			platform.log(false, "Arctic check-in: refreshed expired session via Mojang");
+		} catch (Exception e) {
+			platform.log(false, "Arctic re-sign-in failed (falling back to guest badge): " + e);
 		}
 	}
 
