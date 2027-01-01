@@ -423,62 +423,61 @@ impl ArcticApp {
         let mut changed = false;
         // Set aside at launch, so shown off whatever the file is called right now.
         let shown_on = file.enabled && !builtin;
-        ui.horizontal(|ui| {
-            let icon_url = file.tracked.as_ref().and_then(|m| m.icon_url.clone());
-            mod_icon(ui, self, icon_url.as_deref());
-            let text_width = (ui.available_width() - 110.0).max(40.0);
-            ui.allocate_ui_with_layout(
-                vec2(text_width, ICON),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
-                    let title = file
-                        .tracked
-                        .as_ref()
-                        .map_or(file.file_name.as_str(), |m| m.title.as_str());
-                    let color = if shown_on { p.text } else { p.muted };
-                    ui.add(egui::Label::new(RichText::new(title).strong().color(color)).truncate())
-                        .on_hover_text(title);
-                    let detail = match &file.tracked {
-                        Some(m) if m.dependency => {
-                            tf!("instances.dependency", version_number = m.version_number)
-                        }
-                        Some(m) => m.version_number.clone(),
-                        None => format!("{} · {}", file.file_name, format_bytes(file.size)),
-                    };
-                    ui.add(
-                        egui::Label::new(RichText::new(&detail).small().color(p.muted)).truncate(),
-                    )
+        let icon_url = file.tracked.as_ref().and_then(|m| m.icon_url.clone());
+        mod_icon(ui, self, icon_url.as_deref());
+        let text_width = (ui.available_width() - 110.0).max(40.0);
+        let text_height = ui.text_style_height(&egui::TextStyle::Body)
+            + ui.text_style_height(&egui::TextStyle::Small)
+            + ui.spacing().item_spacing.y;
+        ui.allocate_ui_with_layout(
+            vec2(text_width, text_height),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                let title = file
+                    .tracked
+                    .as_ref()
+                    .map_or(file.file_name.as_str(), |m| m.title.as_str());
+                let color = if shown_on { p.text } else { p.muted };
+                ui.add(egui::Label::new(RichText::new(title).strong().color(color)).truncate())
+                    .on_hover_text(title);
+                let detail = match &file.tracked {
+                    Some(m) if m.dependency => {
+                        tf!("instances.dependency", version_number = m.version_number)
+                    }
+                    Some(m) => m.version_number.clone(),
+                    None => format!("{} · {}", file.file_name, format_bytes(file.size)),
+                };
+                ui.add(egui::Label::new(RichText::new(&detail).small().color(p.muted)).truncate())
                     .on_hover_text(detail);
-                },
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::icon_button(ui, p, Icon::Trash, t!("instances.remove")).clicked() {
-                    match mods::remove(mods_dir, index, &file.file_name) {
-                        Ok(()) => changed = true,
-                        Err(e) => self.toasts.push(
-                            Kind::Error,
-                            t!("instances.could_not_remove_mod"),
-                            e.to_string(),
-                        ),
-                    }
+            },
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if widgets::icon_button(ui, p, Icon::Trash, t!("instances.remove")).clicked() {
+                match mods::remove(mods_dir, index, &file.file_name) {
+                    Ok(()) => changed = true,
+                    Err(e) => self.toasts.push(
+                        Kind::Error,
+                        t!("instances.could_not_remove_mod"),
+                        e.to_string(),
+                    ),
                 }
-                let mut enabled = shown_on;
-                if builtin {
-                    ui.label(RichText::new(t!("instances.off")).color(p.muted));
-                } else if widgets::switch(ui, p, &mut enabled)
-                    .on_hover_text(if enabled { "On" } else { t!("instances.off") })
-                    .changed()
-                {
-                    match mods::set_enabled(mods_dir, &file.file_name, enabled) {
-                        Ok(()) => changed = true,
-                        Err(e) => self.toasts.push(
-                            Kind::Error,
-                            t!("instances.could_not_change_mod"),
-                            e.to_string(),
-                        ),
-                    }
+            }
+            let mut enabled = shown_on;
+            if builtin {
+                ui.label(RichText::new(t!("instances.off")).color(p.muted));
+            } else if widgets::switch(ui, p, &mut enabled)
+                .on_hover_text(if enabled { "On" } else { t!("instances.off") })
+                .changed()
+            {
+                match mods::set_enabled(mods_dir, &file.file_name, enabled) {
+                    Ok(()) => changed = true,
+                    Err(e) => self.toasts.push(
+                        Kind::Error,
+                        t!("instances.could_not_change_mod"),
+                        e.to_string(),
+                    ),
                 }
-            });
+            }
         });
         changed
     }
@@ -562,7 +561,7 @@ fn visible_rows(ui: &mut egui::Ui, count: usize, draw: impl FnMut(&mut egui::Ui,
     let text_height = ui.text_style_height(&egui::TextStyle::Body)
         + ui.text_style_height(&egui::TextStyle::Small)
         + ui.spacing().item_spacing.y;
-    let height = ICON.max(text_height) + 12.0;
+    let height = ICON.max(text_height) + 16.0;
     visible_rows_with_height(ui, count, height, draw);
 }
 
