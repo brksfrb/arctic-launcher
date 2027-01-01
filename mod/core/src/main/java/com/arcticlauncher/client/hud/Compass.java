@@ -52,6 +52,43 @@ final class Compass extends HudWidget {
 		return false;
 	}
 
+	private long lastContentHash;
+	private Long lastContentKey;
+
+	@Override
+	public Object content(boolean preview) {
+		if (look.chroma) {
+			return null;
+		}
+		double[] p = ArcticClient.platform() == null ? null : ArcticClient.platform().position();
+		double yaw = p == null ? 180.0 : p[3];
+		long qYaw = Math.round((((yaw % 360.0) + 360.0) % 360.0) * 2.0);
+		long h = 0x9E3779B97F4A7C15L;
+		h = h * 31L + qYaw;
+		h = h * 31L + (preview ? 1 : 0);
+		h = h * 31L + (ArcticClient.config() == null ? 0 : ArcticClient.config().compassPointer);
+		if (!preview && p != null) {
+			List<Waypoint> list = ArcticClient.waypoints().here(ArcticClient.platform());
+			if (!list.isEmpty()) {
+				h = h * 31L + Math.round(p[0]);
+				h = h * 31L + Math.round(p[2]);
+				for (int i = 0, n = list.size(); i < n; i++) {
+					Waypoint w = list.get(i);
+					if (w.shown) {
+						h = h * 31L + w.x;
+						h = h * 31L + w.z;
+						h = h * 31L + w.color;
+					}
+				}
+			}
+		}
+		if (lastContentKey == null || lastContentHash != h) {
+			lastContentHash = h;
+			lastContentKey = Long.valueOf(h);
+		}
+		return lastContentKey;
+	}
+
 	@Override
 	public void render(Gfx g, Style s, boolean preview) {
 		panel(g, s, 0, 0, WIDTH, height());
@@ -74,6 +111,9 @@ final class Compass extends HudWidget {
 		// Nearest first: it gets its label; ones that would overlap show just their dot.
 		final double fx = px;
 		final double fz = pz;
+		if (list.isEmpty()) {
+			return;
+		}
 		List<Waypoint> sorted = new java.util.ArrayList<Waypoint>(list);
 		sorted.sort((a, b) -> Double.compare(a.distance(fx, fz), b.distance(fx, fz)));
 		List<int[]> taken = new java.util.ArrayList<int[]>();

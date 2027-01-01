@@ -32,6 +32,10 @@ public final class Hud {
 	private int slotsEpoch;
 	/** Counts HUD draws: text widgets work their value and width out once per draw. */
 	private static long frame;
+	private static long frameTimeMs;
+	/** Rects drawn in the current GPU stratum (4 ints per rect: x0, y0, x1, y1). */
+	private int[] stratumRects = new int[64];
+	private int stratumCount;
 	/** Per widget: what it showed, its size, and its last drawing (see {@link HudWidget#content}). */
 	private final Map<HudWidget, Kept> kept = new IdentityHashMap<HudWidget, Kept>();
 	/** The last layout, and what it was worked out from (screen size; each widget's slot and size). */
@@ -128,6 +132,10 @@ public final class Hud {
 		return frame;
 	}
 
+	static long frameTimeMs() {
+		return frameTimeMs;
+	}
+
 	public Hud(ClientConfig config) {
 		this.config = config;
 		List<HudWidget> all = new ArrayList<HudWidget>();
@@ -221,6 +229,7 @@ public final class Hud {
 	 */
 	public Map<HudWidget, int[]> layout(Gfx g) {
 		frame++;
+		frameTimeMs = System.currentTimeMillis();
 		FrameStats.tick();
 		// Worked out again only when the screen, a widget's slot or a widget's size changed.
 		int size = 2 + widgets.size() * 4;
@@ -394,13 +403,51 @@ public final class Hud {
 		if (!preview) {
 			damageTint(g);
 		}
+		// Share one GPU stratum across all non-overlapping widgets so panels and text batch together.
+		// Only start a fresh stratum when a widget actually overlaps an earlier one in this stratum.
+		stratumCount = 0;
+		boolean startedLayer = false;
 		for (Map.Entry<HudWidget, int[]> e : lastSorted) {
 			if ((tab && slot(e.getKey()).hideOnTab) || !e.getKey().shown(preview)) {
 				continue;
 			}
-			draw(g, s, e.getKey(), e.getValue(), preview);
+			int[] r = e.getValue();
+			if (!startedLayer) {
+				g.newLayer();
+				startedLayer = true;
+			} else if (overlapsStratum(r)) {
+				g.newLayer();
+				stratumCount = 0;
+			}
+			recordStratumRect(r);
+			drawInLayer(g, s, e.getKey(), r, preview);
 		}
 	}
+
+	private boolean overlapsStratum(int[] r) {
+		int x0 = r[0], y0 = r[1], x1 = r[0] + r[2], y1 = r[1] + r[3];
+		for (int i = 0; i < stratumCount; i++) {
+			int k = i << 2;
+			if (x0 < stratumRects[k + 2] && x1 > stratumRects[k]
+					&& y0 < stratumRects[k + 3] && y1 > stratumRects[k + 1]) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private void recordStratumRect(int[] r) {
+		int idx = stratumCount << 2;
+		if (idx + 4 > stratumRects.length) {
+			stratumRects = java.util.Arrays.copyOf(stratumRects, stratumRects.length * 2);
+		}
+		stratumRects[idx] = r[0];
+		stratumRects[idx + 1] = r[1];
+		stratumRects[idx + 2] = r[0] + r[2];
+		stratumRects[idx + 3] = r[1] + r[3];
+		stratumCount++;
+	}
+
 
 	/** Damage Tint: the screen takes a color that fades over the ten ticks after a hit. */
 	private static void damageTint(Gfx g) {
@@ -430,6 +477,10 @@ public final class Hud {
 
 	public void draw(Gfx g, Style s, HudWidget w, int[] rect, boolean preview) {
 		g.newLayer();
+		drawInLayer(g, s, w, rect, preview);
+	}
+
+	private void drawInLayer(Gfx g, Style s, HudWidget w, int[] rect, boolean preview) {
 		HudSlot slot = slot(w);
 		Kept k = kept(w, slot, preview);
 		long look = slot.look();

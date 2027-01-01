@@ -20,6 +20,9 @@ class TextWidgetCacheTest {
         Field frame = Hud.class.getDeclaredField("frame");
         frame.setAccessible(true);
         frame.setLong(null, frame.getLong(null) + 1);
+        Field ms = Hud.class.getDeclaredField("frameTimeMs");
+        ms.setAccessible(true);
+        ms.setLong(null, ms.getLong(null) + 100L);
     }
     @Test void contentReusedUntilValueOrMutableLookChanges() throws Exception {
         Label w = new Label();

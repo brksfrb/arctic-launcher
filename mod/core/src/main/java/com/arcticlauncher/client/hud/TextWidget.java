@@ -41,6 +41,7 @@ public abstract class TextWidget extends HudWidget {
 	/** This HUD draw's text (label part, value part, order), worked out once per draw. */
 	private String[] current;
 	private long currentFrame = -1;
+	private long currentAtMs = Long.MIN_VALUE;
 	private boolean currentPreview;
 	private long currentLook;
 	private String currentValue;
@@ -161,10 +162,21 @@ public abstract class TextWidget extends HudWidget {
 		}
 	}
 
-	/** This HUD draw's text: the value is asked for once per draw. */
+	/** Minimum milliseconds between polling {@link #value(boolean)} during gameplay (0 = every frame). */
+	protected long pollIntervalMs() {
+		return 50L;
+	}
+
+	/** This HUD draw's text: polled at most once per {@link #pollIntervalMs()} (default 20 Hz). */
 	private String[] current(boolean preview) {
 		long signature = ((long) look.labelMode << 1) | (look.brackets ? 1 : 0);
-		if (current == null || currentFrame != Hud.frame() || currentPreview != preview || currentLook != signature) {
+		long nowMs = Hud.frameTimeMs();
+		long interval = preview ? 0L : pollIntervalMs();
+		boolean due = current == null
+				|| currentPreview != preview
+				|| currentLook != signature
+				|| (currentFrame != Hud.frame() && (interval <= 0L || nowMs == 0L || nowMs - currentAtMs >= interval));
+		if (due) {
 			String value = value(preview);
 			if (current == null || !value.equals(currentValue) || currentLook != signature) {
 				current = parts(value);
@@ -172,6 +184,7 @@ public abstract class TextWidget extends HudWidget {
 				currentContent = current[0] + '\u0001' + current[1] + '\u0001' + current[2];
 			}
 			currentFrame = Hud.frame();
+			currentAtMs = nowMs;
 			currentPreview = preview;
 			currentLook = signature;
 		}
