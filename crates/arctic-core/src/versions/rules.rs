@@ -76,11 +76,30 @@ pub fn current_os() -> &'static str {
     }
 }
 
-/// Apple Silicon only: `version`'s graphics libraries (LWJGL) have no
-/// arm64 build (Minecraft before 1.19), so it runs as an Intel game
-/// through Rosetta: Intel Java and Intel natives.
+/// ARM64 hosts (Apple Silicon & Windows ARM64): `version`'s graphics libraries (LWJGL)
+/// have no native arm64 build for this OS, so it runs as an x86_64 game through Rosetta
+/// (macOS) or Windows x64 emulation: x64 Java and x64 natives.
 pub fn needs_rosetta(version: &crate::versions::VersionJson) -> bool {
-    cfg!(all(target_os = "macos", target_arch = "aarch64")) && !has_arm64_mac_natives(version)
+    needs_x64_for(current_os(), current_arch(), version)
+}
+
+fn needs_x64_for(os: &str, arch: &str, version: &crate::versions::VersionJson) -> bool {
+    if arch != "arm64" {
+        return false;
+    }
+    match os {
+        "osx" => !has_arm64_mac_natives(version),
+        "windows" => !has_arm64_windows_natives(version),
+        _ => false,
+    }
+}
+
+/// Windows ARM64 native LWJGL libraries (shipped by Mojang starting with MC 1.20.5 / LWJGL 3.3.3).
+fn has_arm64_windows_natives(version: &crate::versions::VersionJson) -> bool {
+    version
+        .libraries
+        .iter()
+        .any(|lib| lib.name.contains("natives-windows-arm64"))
 }
 
 /// LWJGL 3.3+ (or an explicit `natives-macos-arm64` library) runs natively
@@ -100,13 +119,64 @@ fn has_arm64_mac_natives(version: &crate::versions::VersionJson) -> bool {
 }
 
 pub fn current_arch() -> &'static str {
-    if cfg!(target_arch = "x86") {
-        "x86"
-    } else if cfg!(target_arch = "aarch64") {
-        "arm64"
-    } else {
-        "x86_64"
+    #[cfg(windows)]
+    {
+        static DETECTED: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+        return DETECTED.get_or_init(|| {
+            if windows_native_is_arm64() {
+                "arm64"
+            } else if cfg!(target_arch = "x86") {
+                "x86"
+            } else if cfg!(target_arch = "aarch64") {
+                "arm64"
+            } else {
+                "x86_64"
+            }
+        });
     }
+    #[cfg(not(windows))]
+    {
+        if cfg!(target_arch = "x86") {
+            "x86"
+        } else if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "x86_64"
+        }
+    }
+}
+
+/// True when running on Windows ARM64 (including when this launcher binary itself is x86_64
+/// running under Windows x64 emulation).
+#[cfg(windows)]
+fn windows_native_is_arm64() -> bool {
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+    use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE_ARM64;
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    use windows_sys::core::BOOL;
+
+    // SAFETY: kernel32 is loaded and both names are NUL-terminated.
+    let query = unsafe {
+        GetProcAddress(
+            GetModuleHandleA(c"kernel32.dll".as_ptr().cast()),
+            c"IsWow64Process2".as_ptr().cast(),
+        )
+    };
+    let Some(query) = query else {
+        return false;
+    };
+    let mut process: u16 = 0;
+    let mut native: u16 = 0;
+    // SAFETY: Matches kernel32!IsWow64Process2 signature with valid out-pointers.
+    let ok = unsafe {
+        let query = std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            unsafe extern "system" fn(HANDLE, *mut u16, *mut u16) -> BOOL,
+        >(query);
+        query(GetCurrentProcess(), &mut process, &mut native)
+    };
+    ok != 0 && native == IMAGE_FILE_MACHINE_ARM64
 }
 
 impl Rule {
@@ -207,5 +277,28 @@ mod tests {
         assert!(has_arm64_mac_natives(&version(
             r#"{"name":"org.lwjgl:lwjgl-glfw:3.3.1:natives-macos-arm64"}"#
         )));
+    }
+
+    #[test]
+    fn windows_arm64_uses_native_when_natives_present_and_x64_otherwise() {
+        let modern: crate::versions::VersionJson = serde_json::from_value(serde_json::json!({
+            "id": "1.21.11",
+            "mainClass": "net.minecraft.client.main.Main",
+            "libraries": [
+                {"name": "org.lwjgl:lwjgl:3.3.3:natives-windows-arm64"}
+            ]
+        }))
+        .unwrap();
+        let legacy: crate::versions::VersionJson = serde_json::from_value(serde_json::json!({
+            "id": "1.16.5",
+            "mainClass": "net.minecraft.client.main.Main",
+            "libraries": [
+                {"name": "org.lwjgl:lwjgl:3.2.2:natives-windows"}
+            ]
+        }))
+        .unwrap();
+        assert!(!needs_x64_for("windows", "arm64", &modern));
+        assert!(needs_x64_for("windows", "arm64", &legacy));
+        assert!(!needs_x64_for("windows", "x86_64", &legacy));
     }
 }

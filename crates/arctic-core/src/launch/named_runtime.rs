@@ -92,7 +92,35 @@ pub(super) fn prepare(runtime: &Path, java: &Path) -> io::Result<(PathBuf, Optio
 /// Locate the signed `arctic-javaw.exe` shim (sibling next to launcher -> cached -> embedded ->
 /// one-shot release download). Returns `None` on non-Windows or if unavailable (falls back cleanly
 /// to stock `javaw.exe`, which still preserves Discord Minecraft detection).
+/// True when a Windows PE binary targets x86_64 (`IMAGE_FILE_MACHINE_AMD64 = 0x8664`).
+/// Returns false for ARM64 (`0xAA64`) or unreadable files so we never wrap an ARM64 JRE
+/// with our x86_64 `arctic-javaw.exe` launcher (which would fail LoadLibrary on ARM64 jli.dll).
+fn pe_is_x64(path: &Path) -> bool {
+    let Ok(mut f) = File::open(path) else {
+        return false;
+    };
+    let mut head = [0u8; 64];
+    if f.read_exact(&mut head).is_err() || &head[0..2] != b"MZ" {
+        return false;
+    }
+    let pe_off = u32::from_le_bytes([head[60], head[61], head[62], head[63]]) as u64;
+    use std::io::Seek;
+    if f.seek(io::SeekFrom::Start(pe_off)).is_err() {
+        return false;
+    }
+    let mut pe = [0u8; 6];
+    if f.read_exact(&mut pe).is_err() || &pe[0..4] != b"PE\0\0" {
+        return false;
+    }
+    u16::from_le_bytes([pe[4], pe[5]]) == 0x8664
+}
+
 fn resolve_custom_javaw(runtime: &Path) -> Option<Vec<u8>> {
+    // Only substitute our x86_64 branded javaw.exe when the target JRE is itself x86_64.
+    let target_javaw = runtime.join("bin").join(EXE);
+    if target_javaw.exists() && !pe_is_x64(&target_javaw) {
+        return None;
+    }
     if !cfg!(windows) {
         return None;
     }
@@ -187,7 +215,15 @@ fn prepare_detailed(
     let branded = Path::new("bin").join(EXE);
     remove_control_stamps(&named);
     let compared = Compared::load(&parent);
-    let checked = check_mirror(runtime, &named, java, &branded, omit_system_dlls, &compared, custom_javaw);
+    let checked = check_mirror(
+        runtime,
+        &named,
+        java,
+        &branded,
+        omit_system_dlls,
+        &compared,
+        custom_javaw,
+    );
     let why = match checked {
         Ok(()) => {
             compared.save();

@@ -279,6 +279,16 @@ pub fn plan_runtime_for(dirs: &DataDirs, component: &str, rosetta: bool) -> Resu
         None
     };
 
+    // Mojang's runtime index has no `linux-arm64` builds: use official Adoptium Temurin aarch64 JRE.
+    if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        if reason.is_none() {
+            return Ok(plan);
+        }
+        install_adoptium_linux_arm64(&plan.dir, component)?;
+        write_marker(&marker, &format!("adoptium-linux-arm64-{}", adoptium_major_for(component)))?;
+        return Ok(plan);
+    }
+
     let index = match reason {
         // A sound runtime starts the game with the index there is: Mojang's newer one, when it is
         // time to look, is for the next launch.
@@ -554,16 +564,111 @@ fn is_fresh(path: &Path, max_age: Duration) -> bool {
 
 fn find_build(index: &RuntimeIndex, component: &str, rosetta: bool) -> Result<RuntimeBuild> {
     let platform = platform_key_for(rosetta);
-    index
-        .get(platform)
-        .and_then(|components| components.get(component))
-        .and_then(|builds| builds.first())
-        .cloned()
-        .ok_or_else(|| {
-            Error::Other(format!(
-                "Mojang provides no '{component}' Java runtime for {platform}"
-            ))
-        })
+    let lookup = |plat: &str| {
+        index
+            .get(plat)
+            .and_then(|components| components.get(component))
+            .and_then(|builds| builds.first())
+            .cloned()
+    };
+    if let Some(build) = lookup(platform) {
+        return Ok(build);
+    }
+    // Older Java components (e.g. jre-legacy Java 8) may not exist for windows-arm64; fall back to windows-x64.
+    if platform == "windows-arm64"
+        && let Some(build) = lookup("windows-x64")
+    {
+        return Ok(build);
+    }
+    Err(Error::Other(format!(
+        "Mojang provides no '{component}' Java runtime for {platform}"
+    )))
+}
+
+/// Map a Mojang Java runtime component to the Adoptium Temurin major version for Linux ARM64
+/// (Mojang's runtime index has no `linux-arm64` entries).
+
+#[derive(Deserialize)]
+struct AdoptiumAsset {
+    binary: AdoptiumBinary,
+}
+
+#[derive(Deserialize)]
+struct AdoptiumBinary {
+    package: AdoptiumPackage,
+}
+
+#[derive(Deserialize)]
+struct AdoptiumPackage {
+    link: String,
+    checksum: Option<String>,
+}
+
+/// Download and unpack the official Eclipse Temurin Linux aarch64 JRE into `dir`.
+fn install_adoptium_linux_arm64(dir: &Path, component: &str) -> Result<()> {
+    let major = adoptium_major_for(component);
+    let api = format!(
+        "https://api.adoptium.net/v3/assets/latest/{major}/hotspot?os=linux&architecture=aarch64&image_type=jre&vendor=eclipse"
+    );
+    log::info!("fetching Adoptium Temurin Java {major} (linux/aarch64) for {component}");
+    let assets: Vec<AdoptiumAsset> = crate::net::get_json(&api)?;
+    let pkg = assets
+        .into_iter()
+        .next()
+        .map(|a| a.binary.package)
+        .ok_or_else(|| Error::Other(format!("Adoptium has no linux/aarch64 JRE for Java {major}")))?;
+    let archive_path = dir.join(".adoptium-jre.tar.gz");
+    let mut resp = crate::net::agent()
+        .get(&pkg.link)
+        .call()
+        .map_err(|e| Error::Other(format!("failed to download Adoptium JRE: {e}")))?;
+    let mut reader = resp.body_mut().as_reader();
+    let mut out = fs::File::create(&archive_path).at(&archive_path)?;
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = std::io::Read::read(&mut reader, &mut buf).at(&archive_path)?;
+        if n == 0 {
+            break;
+        }
+        std::io::Write::write_all(&mut out, &buf[..n]).at(&archive_path)?;
+        hasher.update(&buf[..n]);
+    }
+    drop(out);
+    if let Some(expected) = pkg.checksum {
+        let actual = hex::encode(hasher.finalize());
+        if !actual.eq_ignore_ascii_case(&expected) {
+            let _ = fs::remove_file(&archive_path);
+            return Err(Error::Other(format!(
+                "Adoptium JRE checksum mismatch for Java {major}"
+            )));
+        }
+    }
+    let status = std::process::Command::new("tar")
+        .arg("-xzf")
+        .arg(&archive_path)
+        .arg("--strip-components=1")
+        .arg("-C")
+        .arg(dir)
+        .status()
+        .at(dir)?;
+    let _ = fs::remove_file(&archive_path);
+    if !status.success() {
+        return Err(Error::Other(format!(
+            "failed to extract Adoptium JRE archive (exit {status})"
+        )));
+    }
+    Ok(())
+}
+fn adoptium_major_for(component: &str) -> u32 {
+    match component {
+        "jre-legacy" => 8,
+        "java-runtime-alpha" | "java-runtime-beta" | "java-runtime-gamma" | "java-runtime-gamma-snapshot" => 17,
+        "java-runtime-delta" => 21,
+        "java-runtime-epsilon" => 25,
+        _ => 21,
+    }
 }
 
 fn collect_files(
