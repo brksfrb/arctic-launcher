@@ -326,7 +326,7 @@ impl ArcticApp {
         forwarded: std::sync::mpsc::Receiver<Vec<String>>,
     ) -> Self {
         // Before the first frame is shown: drop the hidden native caption (Windows).
-        crate::titlebar::install_frameless(cc);
+        crate::titlebar::install_frameless(cc, root.root());
         egui_extras::install_image_loaders(&cc.egui_ctx);
         crate::fonts::install_ui(&cc.egui_ctx);
         // Ctrl +/- would scale the whole UI; the layout isn't made for that.
@@ -678,6 +678,7 @@ impl ArcticApp {
         }
         let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         crate::titlebar::sync_maximized(frame, maximized);
+        crate::titlebar::tick_frameless_guard();
     }
 
     pub(crate) fn set_tab(&mut self, tab: Tab, now: f64) {

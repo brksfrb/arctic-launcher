@@ -532,3 +532,86 @@ mod tests {
         assert_eq!(retained_log_paths(dir.path()), [current]);
     }
 }
+
+/// Install a Rust panic hook and (on Windows) an unhandled SEH exception filter so
+/// launcher panics and native GPU/driver crashes are recorded in `launcher.log`
+/// instead of exiting silently under `#![windows_subsystem = "windows"]` + `panic = "abort"`.
+pub fn install_crash_handlers() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_owned();
+        let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_owned()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "non-string panic payload".to_owned()
+        };
+        let location = info.location().map_or_else(
+            || "unknown location".to_owned(),
+            |l| format!("{}:{}:{}", l.file(), l.line(), l.column()),
+        );
+        let bt = std::backtrace::Backtrace::force_capture();
+        log::error!("FATAL PANIC on thread '{thread}' at {location}: {payload}\n{bt}");
+        previous(info);
+    }));
+
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter;
+        // SAFETY: `unhandled_seh` has the exact LPTOP_LEVEL_EXCEPTION_FILTER signature.
+        unsafe {
+            SetUnhandledExceptionFilter(Some(unhandled_seh));
+        }
+    }
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn unhandled_seh(
+    info: *const windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS,
+) -> i32 {
+    use windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_CONTINUE_SEARCH;
+    use windows_sys::Win32::System::LibraryLoader::{
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        GetModuleFileNameW, GetModuleHandleExW,
+    };
+
+    if !info.is_null() {
+        // SAFETY: Windows passes a valid EXCEPTION_POINTERS with an ExceptionRecord.
+        let rec = unsafe { (*info).ExceptionRecord };
+        if !rec.is_null() {
+            let code = unsafe { (*rec).ExceptionCode } as u32;
+            let addr = unsafe { (*rec).ExceptionAddress } as usize;
+            let mut module: windows_sys::Win32::Foundation::HMODULE = core::ptr::null_mut();
+            let mut where_str = String::from("unknown module");
+            // SAFETY: query module containing `addr` without bumping its refcount.
+            let ok = unsafe {
+                GetModuleHandleExW(
+                    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                        | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                    addr as *const u16,
+                    &mut module,
+                )
+            };
+            if ok != 0 && !module.is_null() {
+                let mut buf = [0u16; 512];
+                let len = unsafe { GetModuleFileNameW(module, buf.as_mut_ptr(), buf.len() as u32) }
+                    as usize;
+                let full = String::from_utf16_lossy(&buf[..len.min(buf.len())]);
+                let name = std::path::Path::new(&full)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&full);
+                let offset = addr.saturating_sub(module as usize);
+                where_str = format!("{name}+0x{offset:x}");
+            }
+            log::error!(
+                "FATAL NATIVE EXCEPTION: code=0x{code:08X} addr=0x{addr:016x} ({where_str})"
+            );
+        }
+    }
+    EXCEPTION_CONTINUE_SEARCH
+}

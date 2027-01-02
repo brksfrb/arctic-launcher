@@ -123,6 +123,7 @@ fn main() {
         tray_host::run(&dirs, forwarded);
     }
     logbook::init(dirs.launcher_logs().join("launcher.log"));
+    logbook::install_crash_handlers();
     // Ask the system which PC this is now (it takes a moment on Windows), so an Arctic sign-in doesn't wait.
     #[cfg(feature = "offline-accounts")]
     arctic_core::device::warm();

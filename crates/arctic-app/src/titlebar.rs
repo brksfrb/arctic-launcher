@@ -46,7 +46,42 @@ fn hwnd_of(window: &impl HasWindowHandle) -> Option<windows_sys::Win32::Foundati
 /// maximizes captionless windows over the taskbar). `WS_THICKFRAME` and the min/max boxes
 /// stay, so resizing, Snap, the DWM shadow and Windows 11 rounded corners keep working.
 #[cfg(windows)]
-pub fn install_frameless(window: &impl HasWindowHandle) {
+static FRAMELESS_GUARD: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+#[cfg(windows)]
+static FRAMELESS_FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cfg(windows)]
+fn should_install_frameless(cc: &eframe::CreationContext<'_>) -> bool {
+    if std::env::var_os("ARCTIC_NATIVE_FRAME").is_some() {
+        log::info!("frameless subclass disabled by ARCTIC_NATIVE_FRAME");
+        return false;
+    }
+    if std::env::var_os("ARCTIC_FORCE_FRAMELESS").is_some() {
+        return true;
+    }
+    let Some(gl) = cc.gl.as_ref() else {
+        return false;
+    };
+    use eframe::glow::HasContext;
+    // SAFETY: plain GL string queries on the live context eframe created.
+    let (vendor, renderer) = unsafe {
+        (
+            gl.get_parameter_string(eframe::glow::VENDOR).to_ascii_lowercase(),
+            gl.get_parameter_string(eframe::glow::RENDERER).to_ascii_lowercase(),
+        )
+    };
+    // Only native Intel WGL drivers exhibit the caption/border offset bug; skip NVIDIA, AMD,
+    // and Mesa/GLOn12 (D3D12) translation layers where stripping WS_CAPTION can crash swapchain init.
+    let is_intel = vendor.contains("intel") || renderer.contains("intel");
+    let is_compat_layer = renderer.contains("d3d12")
+        || renderer.contains("llvmpipe")
+        || renderer.contains("mesa")
+        || vendor.contains("microsoft");
+    is_intel && !is_compat_layer
+}
+
+#[cfg(windows)]
+pub fn install_frameless(cc: &eframe::CreationContext<'_>, data_root: &std::path::Path) {
     use windows_sys::Win32::UI::Shell::SetWindowSubclass;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GWL_STYLE, GetWindowLongPtrW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
@@ -54,9 +89,21 @@ pub fn install_frameless(window: &impl HasWindowHandle) {
         WS_CAPTION, WS_THICKFRAME,
     };
 
-    let Some(hwnd) = hwnd_of(window) else {
+    if !should_install_frameless(cc) {
+        return;
+    }
+    let guard = data_root.join(".frameless-guard");
+    if guard.exists() {
+        log::warn!(
+            "previous startup crashed while frameless subclass was active; skipping frameless"
+        );
+        return;
+    }
+    let Some(hwnd) = hwnd_of(cc) else {
         return;
     };
+    let _ = std::fs::write(&guard, b"1");
+    let _ = FRAMELESS_GUARD.set(guard);
     // SAFETY: `hwnd` is the live top-level window owned by eframe, and this runs on the
     // thread that created it (eframe's app creator), as SetWindowSubclass requires.
     unsafe {
@@ -90,7 +137,23 @@ pub fn install_frameless(window: &impl HasWindowHandle) {
 }
 
 #[cfg(not(windows))]
-pub fn install_frameless(_window: &impl HasWindowHandle) {}
+pub fn install_frameless(_cc: &eframe::CreationContext<'_>, _data_root: &std::path::Path) {}
+
+/// Clear the startup crash-guard marker once 60 frames have rendered cleanly.
+#[cfg(windows)]
+pub fn tick_frameless_guard() {
+    use std::sync::atomic::Ordering;
+    let Some(guard) = FRAMELESS_GUARD.get() else {
+        return;
+    };
+    let n = FRAMELESS_FRAMES.fetch_add(1, Ordering::Relaxed);
+    if n == 60 {
+        let _ = std::fs::remove_file(guard);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn tick_frameless_guard() {}
 
 #[cfg(windows)]
 const FRAMELESS_SUBCLASS_ID: usize = 0x4152_4354; // "ARCT"
