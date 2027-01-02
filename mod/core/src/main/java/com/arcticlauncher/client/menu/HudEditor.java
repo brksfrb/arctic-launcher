@@ -47,6 +47,10 @@ public final class HudEditor extends Page {
 
 	private int bx;
 	private int by;
+	private boolean barPlaced;
+	private boolean draggingBar;
+	private int barGrabX;
+	private int barGrabY;
 	/** Bar opacity: 1 normally, faded while dragging. */
 	private float shown = 1f;
 	private long lastFrame;
@@ -94,30 +98,51 @@ public final class HudEditor extends Page {
 
 	@Override
 	protected void build() {
-		bx = (width - BAR_W) / 2;
-		by = (height - BAR_H) / 2;
+		if (!barPlaced) {
+			bx = (width - BAR_W) / 2;
+			by = (height - BAR_H) / 2;
+		} else {
+			clampBar();
+		}
 		barButtons.clear();
 		// Mods returns here on Escape (not to what was open before Edit HUD).
 		Button mods = new Button(Lang.t("mods.mods"), () -> Menus.mods(this)).primary();
-		add(mods).bounds(bx + PAD, by + 22, BAR_W - PAD * 2, MODS_H);
+		add(mods);
 		barButtons.add(mods);
-		java.util.List<String[]> shortcuts = new java.util.ArrayList<String[]>();
 		for (String[] shortcut : SHORTCUTS) {
 			// Not every version can play replays.
 			if (!"replays".equals(shortcut[1]) || com.arcticlauncher.client.replay.Replays.canWatch()) {
-				shortcuts.add(shortcut);
+				final String id = shortcut[1];
+				Button b = new Button(Lang.t(shortcut[0]), () -> Menus.open(id, this));
+				add(b);
+				barButtons.add(b);
 			}
 		}
-		int n = shortcuts.size();
-		int sw = (BAR_W - PAD * 2 - GAP * (n - 1)) / n;
-		for (int i = 0; i < n; i++) {
-			final String id = shortcuts.get(i)[1];
-			Button b = new Button(Lang.t(shortcuts.get(i)[0]), () -> Menus.open(id, this));
-			add(b).bounds(bx + PAD + i * (sw + GAP), by + 22 + MODS_H + GAP, sw, SMALL_H);
-			barButtons.add(b);
-		}
+		layoutBarButtons();
 		if (menuFor != null) {
 			buildMenu();
+		}
+	}
+
+	private void clampBar() {
+		int maxX = Math.max(4, width - BAR_W - 4);
+		int maxY = Math.max(4, height - BAR_H - 4);
+		bx = Math.max(4, Math.min(maxX, bx));
+		by = Math.max(4, Math.min(maxY, by));
+	}
+
+	private void layoutBarButtons() {
+		if (barButtons.isEmpty()) {
+			return;
+		}
+		barButtons.get(0).bounds(bx + PAD, by + 22, BAR_W - PAD * 2, MODS_H);
+		int n = barButtons.size() - 1;
+		if (n <= 0) {
+			return;
+		}
+		int sw = (BAR_W - PAD * 2 - GAP * (n - 1)) / n;
+		for (int i = 0; i < n; i++) {
+			barButtons.get(i + 1).bounds(bx + PAD + i * (sw + GAP), by + 22 + MODS_H + GAP, sw, SMALL_H);
 		}
 	}
 
@@ -201,10 +226,11 @@ public final class HudEditor extends Page {
 		drawBar(g, s, mx, my);
 		String help = Lang.t("mods.drag_to_move_drag_the_corner_or_scroll_to");
 		int hw = g.textWidth(help) / 2 + HINT_PAD;
-		// Under the menu bar: at the bottom it would sit on the hotbar.
-		int hy = by + BAR_H + 10;
-		Draw.round(g, width / 2 - hw, hy - 5, width / 2 + hw, hy + 13, 4, Draw.alpha(0xC0000000, shown));
-		Draw.centered(g, help, width / 2, hy, Draw.alpha(0xFFFFFFFF, shown), false);
+		// Under the menu bar (or above it if the bar was dragged near the bottom).
+		int hcx = Math.max(hw + 4, Math.min(width - hw - 4, bx + BAR_W / 2));
+		int hy = by + BAR_H + 28 <= height ? by + BAR_H + 10 : Math.max(10, by - 18);
+		Draw.round(g, hcx - hw, hy - 5, hcx + hw, hy + 13, 4, Draw.alpha(0xC0000000, shown));
+		Draw.centered(g, help, hcx, hy, Draw.alpha(0xFFFFFFFF, shown), false);
 	}
 
 	private void drawBar(Gfx g, Style s, int mx, int my) {
@@ -274,7 +300,7 @@ public final class HudEditor extends Page {
 
 	@Override
 	public boolean mouseClicked(double mx, double my, int button) {
-		if (dragging != null || resizing != null) {
+		if (dragging != null || resizing != null || draggingBar) {
 			return true;
 		}
 		if (super.mouseClicked(mx, my, button)) {
@@ -285,6 +311,12 @@ public final class HudEditor extends Page {
 			rebuild();
 		}
 		if (inBar(mx, my)) {
+			if (button == Keys.MOUSE_LEFT) {
+				draggingBar = true;
+				gestureButton = button;
+				barGrabX = (int) mx - bx;
+				barGrabY = (int) my - by;
+			}
 			return true;
 		}
 		HudWidget w = placedAt(mx, my);
@@ -320,7 +352,13 @@ public final class HudEditor extends Page {
 	}
 
 	private void updateGesture(int mx, int my) {
-		if (resizing != null) {
+		if (draggingBar) {
+			bx = mx - barGrabX;
+			by = my - barGrabY;
+			clampBar();
+			barPlaced = true;
+			layoutBarButtons();
+		} else if (resizing != null) {
 			resize(ArcticClient.hud(), mx, my);
 		} else if (dragging != null) {
 			moved |= Math.abs(mx - pressX) > DRAG_START || Math.abs(my - pressY) > DRAG_START;
@@ -332,12 +370,12 @@ public final class HudEditor extends Page {
 
 	@Override
 	public boolean mouseDragged(double mx, double my, int button) {
-		return dragging != null || resizing != null || super.mouseDragged(mx, my, button);
+		return draggingBar || dragging != null || resizing != null || super.mouseDragged(mx, my, button);
 	}
 
 	@Override
 	public boolean mouseReleased(double mx, double my, int button) {
-		if (dragging == null && resizing == null) {
+		if (!draggingBar && dragging == null && resizing == null) {
 			return super.mouseReleased(mx, my, button);
 		}
 		if (button != gestureButton) {
@@ -356,6 +394,7 @@ public final class HudEditor extends Page {
 	}
 
 	private void clearGesture() {
+		draggingBar = false;
 		dragging = null;
 		resizing = null;
 		moved = false;
@@ -372,7 +411,7 @@ public final class HudEditor extends Page {
 
 	@Override
 	public boolean mouseScrolled(double mx, double my, double amount) {
-		if (dragging != null || resizing != null) {
+		if (draggingBar || dragging != null || resizing != null) {
 			return true;
 		}
 		HudWidget w = placedAt(mx, my);
