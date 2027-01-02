@@ -96,7 +96,7 @@ public final class Recorder {
 	public File savedDir() { return savedDir; }
 	File tempDir() { return tempDir; }
 	void afterPackets(Runnable r) { tasks.add(r); }
-	void afterWrites(Runnable r) { tasks.add(() -> compactions.execute(() -> tasks.add(() -> saves.execute(r)))); }
+	public void afterWrites(Runnable r) { tasks.add(() -> compactions.execute(() -> tasks.add(() -> saves.execute(r)))); }
 	public Take current() { return current; }
 	public boolean recording() { Take t = current; return t != null && t.recording; }
 	public boolean bufferReady() { Take t = current; return t != null && !t.failed && !t.ended; }

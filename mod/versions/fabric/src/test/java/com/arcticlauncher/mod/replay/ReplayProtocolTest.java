@@ -268,7 +268,7 @@ class ReplayProtocolTest {
 
 	}
 
-	@Test void anUnencodableBoundaryEndsRecordingRatherThanOmittingThePhaseChange() {
+	@Test void anUnencodableBoundaryEndsRecordingRatherThanOmittingThePhaseChange() throws Exception {
 		com.arcticlauncher.client.replay.Recorder recorder = new com.arcticlauncher.client.replay.Recorder(
 				dir.toFile(), () -> 30, s -> {}, () -> null);
 		com.arcticlauncher.client.replay.Recorder.Take take = recorder.begin("test", false, ReplayCodec.protocolVersion(), "test");
@@ -282,6 +282,9 @@ class ReplayProtocolTest {
 		ReplayRecording.record(take, wrongProtocol, start);
 		assertFalse(recorder.bufferReady());
 		assertNull(recorder.current());
+		java.util.concurrent.CountDownLatch drained = new java.util.concurrent.CountDownLatch(1);
+		recorder.afterWrites(drained::countDown);
+		assertTrue(drained.await(10, java.util.concurrent.TimeUnit.SECONDS), "replay writer did not drain before @TempDir cleanup");
 	}
 
 	//#if MC >= 1.20.5
